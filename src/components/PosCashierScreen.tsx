@@ -36,6 +36,7 @@ import {
   formatRupiah,
 } from '../utils/posCalculations';
 import { MenuIllustration } from './MenuIllustration';
+import { DummyQrisCode } from './DummyQrisCode';
 
 interface PosCashierScreenProps {
   menu: MenuItem[];
@@ -1021,7 +1022,9 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
                   Konfirmasi Pesanan
                 </h3>
                 <p className="text-xs text-light-on-surface-variant">
-                  Periksa ulang pesanan sebelum mencatat transaksi.
+                  {paymentMethod === 'qris'
+                    ? 'Scan QRIS di bawah atau periksa ulang pesanan sebelum mencatat transaksi.'
+                    : 'Periksa ulang pesanan sebelum mencatat transaksi.'}
                 </p>
               </div>
               <button
@@ -1034,7 +1037,13 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
               </button>
             </header>
 
-            <div className="flex flex-col gap-2 max-h-[55vh] overflow-y-auto">
+            <div className="flex flex-col gap-3 max-h-[65vh] overflow-y-auto">
+              {paymentMethod === 'qris' && (
+                <DummyQrisCode
+                  orderNumber={nextOrderNumber}
+                  amount={pricing.netTotal}
+                />
+              )}
               {cart.map((line) => {
                 const item = menuById.get(line.menuId);
                 if (!item) return null;
