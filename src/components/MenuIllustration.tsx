@@ -1,9 +1,13 @@
 import React from 'react';
 import americanoImg from '../assets/images/americano.jpg';
 import coklatImg from '../assets/images/coklat_panas_dingin.jpg';
+import kentangGorengImg from '../assets/images/kentang_goreng.jpg';
 import kopiSusuImg from '../assets/images/kopi_susu_gula_aren.jpg';
 import latteImg from '../assets/images/latte.jpg';
 import matchaLatteImg from '../assets/images/matcha_latte.jpg';
+import mieInstanTelurImg from '../assets/images/mie_instan_telur.jpg';
+import nasiAyamGeprekImg from '../assets/images/nasi_ayam_geprek.jpg';
+import rotiBakarImg from '../assets/images/roti_bakar_coklat_keju.jpg';
 import tehTarikImg from '../assets/images/teh_tarik.jpg';
 import { MenuCategory } from '../types/pos';
 
@@ -21,6 +25,10 @@ const PHOTO_BY_ID: Record<string, string> = {
   'teh-tarik': tehTarikImg,
   'matcha-latte': matchaLatteImg,
   'coklat-panas-dingin': coklatImg,
+  'nasi-ayam-geprek': nasiAyamGeprekImg,
+  'roti-bakar-coklat-keju': rotiBakarImg,
+  'kentang-goreng': kentangGorengImg,
+  'mie-instan-telur': mieInstanTelurImg,
 };
 
 export const MenuIllustration: React.FC<MenuIllustrationProps> = ({
