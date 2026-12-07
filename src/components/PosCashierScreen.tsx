@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Clock,
   GraduationCap,
+  KeyRound,
   Minus,
   Plus,
   QrCode,
@@ -41,6 +42,8 @@ import { DummyQrisCode } from './DummyQrisCode';
 interface PosCashierScreenProps {
   menu: MenuItem[];
   nextOrderNumber: string;
+  isOwner: boolean;
+  ownerPin: string;
   onRecordSale: (
     cart: CartLine[],
     isMember: boolean,
@@ -52,6 +55,8 @@ interface PosCashierScreenProps {
 export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
   menu,
   nextOrderNumber,
+  isOwner,
+  ownerPin,
   onRecordSale,
 }) => {
   const [activeTab, setActiveTab] = useState<MenuCategory>('Minuman');
@@ -61,6 +66,8 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
   const [organizationName, setOrganizationName] = useState<string>('');
   const [pickupTime, setPickupTime] = useState<string>(DEFAULT_GROUP_PICKUP_TIME);
   const [buMayaApproved, setBuMayaApproved] = useState<boolean>(false);
+  const [ownerPinInput, setOwnerPinInput] = useState<string>('');
+  const [ownerPinError, setOwnerPinError] = useState<string | null>(null);
   const [cutoffOverride, setCutoffOverride] = useState<boolean>(false);
   const [currentHour, setCurrentHour] = useState<number>(() =>
     new Date().getHours()
@@ -94,10 +101,10 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
     [menu]
   );
 
-  // Filter by tab and prioritise best sellers first
+  // Filter active items by tab and prioritise best sellers first
   const visibleMenu = useMemo(() => {
     return menu
-      .filter((item) => item.category === activeTab)
+      .filter((item) => item.isActive !== false && item.category === activeTab)
       .sort((a, b) => {
         if (a.isBestSeller !== b.isBestSeller) {
           return a.isBestSeller ? -1 : 1;
@@ -107,11 +114,11 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
   }, [menu, activeTab]);
 
   const drinksTabCount = useMemo(
-    () => menu.filter((m) => m.category === 'Minuman').length,
+    () => menu.filter((m) => m.isActive !== false && m.category === 'Minuman').length,
     [menu]
   );
   const foodTabCount = useMemo(
-    () => menu.filter((m) => m.category === 'Makanan').length,
+    () => menu.filter((m) => m.isActive !== false && m.category === 'Makanan').length,
     [menu]
   );
 
@@ -210,6 +217,8 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
     setOrganizationName('');
     setPickupTime(DEFAULT_GROUP_PICKUP_TIME);
     setBuMayaApproved(false);
+    setOwnerPinInput('');
+    setOwnerPinError(null);
     setCutoffOverride(false);
     setIsSummaryOpen(false);
   };
@@ -245,6 +254,8 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
       setOrganizationName('');
       setPickupTime(DEFAULT_GROUP_PICKUP_TIME);
       setBuMayaApproved(false);
+      setOwnerPinInput('');
+      setOwnerPinError(null);
       setCutoffOverride(false);
       setIsGroupOrder(false);
     }
@@ -269,9 +280,21 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
         setOrganizationName('');
         setPickupTime(DEFAULT_GROUP_PICKUP_TIME);
         setBuMayaApproved(false);
+        setOwnerPinInput('');
+        setOwnerPinError(null);
         setCutoffOverride(false);
         setIsGroupOrder(false);
       }
+    }
+  };
+
+  const handleVerifyOwnerPin = () => {
+    if (ownerPinInput.trim() === ownerPin) {
+      setBuMayaApproved(true);
+      setOwnerPinError(null);
+    } else {
+      setBuMayaApproved(false);
+      setOwnerPinError('PIN Bu Maya salah.');
     }
   };
 
@@ -921,15 +944,68 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
                   (di bawah batas minimal 40%).
                 </span>
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer bg-white/80 px-3 py-2 rounded-lg border border-light-error/40">
-                <input
-                  type="checkbox"
-                  checked={buMayaApproved}
-                  onChange={(e) => setBuMayaApproved(e.target.checked)}
-                  className="w-4 h-4 accent-light-primary cursor-pointer"
-                />
-                <span>Disetujui Bu Maya</span>
-              </label>
+
+              {isOwner ? (
+                <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer bg-white/80 px-3 py-2 rounded-lg border border-light-error/40">
+                  <input
+                    type="checkbox"
+                    checked={buMayaApproved}
+                    onChange={(e) => setBuMayaApproved(e.target.checked)}
+                    className="w-4 h-4 accent-light-primary cursor-pointer"
+                  />
+                  <span>Disetujui Bu Maya (Mode Owner)</span>
+                </label>
+              ) : buMayaApproved ? (
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold bg-success-container text-on-success-container px-3 py-2 rounded-lg border border-success">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    Disetujui Bu Maya (PIN Terverifikasi)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuMayaApproved(false);
+                      setOwnerPinInput('');
+                    }}
+                    className="underline cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1.5 bg-white/85 p-2.5 rounded-lg border border-light-error/40">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                    <span>Masukkan PIN Bu Maya untuk menyetujui:</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="PIN Owner"
+                      value={ownerPinInput}
+                      onChange={(e) => {
+                        setOwnerPinInput(e.target.value.replace(/\D/g, ''));
+                        setOwnerPinError(null);
+                      }}
+                      className="flex-1 px-2.5 py-1.5 rounded-md bg-white border border-light-outline-variant font-mono text-xs text-light-on-surface focus:outline-none focus:border-light-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyOwnerPin}
+                      className="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary text-xs font-semibold hover:bg-light-primary-container cursor-pointer"
+                    >
+                      Verifikasi
+                    </button>
+                  </div>
+                  {ownerPinError && (
+                    <p className="text-[11px] font-bold text-light-error">
+                      {ownerPinError}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

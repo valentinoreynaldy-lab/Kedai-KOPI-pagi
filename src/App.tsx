@@ -19,19 +19,31 @@ import { INITIAL_MENU } from './data/initialMenu';
 import {
   AuthUser,
   CartLine,
+  DailyArchiveRecord,
+  ExpenseCategory,
+  ExpenseRecord,
   GroupOrderMeta,
   GroupPickupStatus,
   MenuItem,
   PaymentMethod,
   SaleItemSnapshot,
   SaleRecord,
+  ShiftCashSettings,
   StoredUserAccount,
 } from './types/pos';
-import { calculateOrderPricing } from './utils/posCalculations';
 import {
+  calculateOrderPricing,
+  computeEndOfDayStats,
+} from './utils/posCalculations';
+import {
+  DEFAULT_OWNER_PIN,
   STORAGE_KEYS,
+  isValidArchivesArray,
+  isValidExpensesArray,
   isValidMenuArray,
+  isValidPinString,
   isValidSalesArray,
+  isValidShiftCashSettings,
   isValidStoredUsersArray,
   readStoredJson,
   writeStoredJson,
@@ -47,6 +59,11 @@ function isValidScreenKey(value: unknown): value is ScreenKey {
     value === 'margin'
   );
 }
+
+const DEFAULT_SHIFT_CASH: ShiftCashSettings = {
+  openingCash: 200000,
+  countedCash: null,
+};
 
 export default function App() {
   const [users, setUsers] = useState<StoredUserAccount[]>(() =>
@@ -66,6 +83,34 @@ export default function App() {
   const [sales, setSales] = useState<SaleRecord[]>(() =>
     readStoredJson<SaleRecord[]>(STORAGE_KEYS.SALES, [], isValidSalesArray)
   );
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(() =>
+    readStoredJson<ExpenseRecord[]>(
+      STORAGE_KEYS.EXPENSES,
+      [],
+      isValidExpensesArray
+    )
+  );
+  const [shiftCash, setShiftCash] = useState<ShiftCashSettings>(() =>
+    readStoredJson<ShiftCashSettings>(
+      STORAGE_KEYS.SHIFT_CASH,
+      DEFAULT_SHIFT_CASH,
+      isValidShiftCashSettings
+    )
+  );
+  const [archives, setArchives] = useState<DailyArchiveRecord[]>(() =>
+    readStoredJson<DailyArchiveRecord[]>(
+      STORAGE_KEYS.ARCHIVES,
+      [],
+      isValidArchivesArray
+    )
+  );
+  const [ownerPin, setOwnerPin] = useState<string>(() =>
+    readStoredJson<string>(
+      STORAGE_KEYS.OWNER_PIN,
+      DEFAULT_OWNER_PIN,
+      isValidPinString
+    )
+  );
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
 
   useEffect(() => {
@@ -83,6 +128,22 @@ export default function App() {
   useEffect(() => {
     writeStoredJson(STORAGE_KEYS.SALES, sales);
   }, [sales]);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.EXPENSES, expenses);
+  }, [expenses]);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.SHIFT_CASH, shiftCash);
+  }, [shiftCash]);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.ARCHIVES, archives);
+  }, [archives]);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.OWNER_PIN, ownerPin);
+  }, [ownerPin]);
 
   useEffect(() => {
     const handleStorageSync = (event: StorageEvent) => {
@@ -110,6 +171,38 @@ export default function App() {
             isValidStoredUsersArray
           )
         );
+      } else if (event.key === STORAGE_KEYS.EXPENSES && event.newValue) {
+        setExpenses(
+          readStoredJson<ExpenseRecord[]>(
+            STORAGE_KEYS.EXPENSES,
+            [],
+            isValidExpensesArray
+          )
+        );
+      } else if (event.key === STORAGE_KEYS.SHIFT_CASH && event.newValue) {
+        setShiftCash(
+          readStoredJson<ShiftCashSettings>(
+            STORAGE_KEYS.SHIFT_CASH,
+            DEFAULT_SHIFT_CASH,
+            isValidShiftCashSettings
+          )
+        );
+      } else if (event.key === STORAGE_KEYS.ARCHIVES && event.newValue) {
+        setArchives(
+          readStoredJson<DailyArchiveRecord[]>(
+            STORAGE_KEYS.ARCHIVES,
+            [],
+            isValidArchivesArray
+          )
+        );
+      } else if (event.key === STORAGE_KEYS.OWNER_PIN && event.newValue) {
+        setOwnerPin(
+          readStoredJson<string>(
+            STORAGE_KEYS.OWNER_PIN,
+            DEFAULT_OWNER_PIN,
+            isValidPinString
+          )
+        );
       }
     };
     window.addEventListener('storage', handleStorageSync);
@@ -122,7 +215,8 @@ export default function App() {
     cart: CartLine[],
     isMember: boolean,
     paymentMethod: PaymentMethod,
-    groupMeta?: GroupOrderMeta
+    groupMeta?: GroupOrderMeta,
+    cashier?: AuthUser | null
   ): { sale: SaleRecord; nextMenu: MenuItem[] } | null => {
     if (cart.length === 0) return null;
 
@@ -175,6 +269,8 @@ export default function App() {
       totalHpp: pricing.totalHpp,
       qrisFee: pricing.qrisFee,
       grossProfitAfterQris: pricing.projectedGrossProfit,
+      cashierName: cashier?.fullName,
+      cashierRole: cashier?.role,
       ...(groupMeta
         ? {
             isGroupOrder: true,
@@ -211,7 +307,8 @@ export default function App() {
       cart,
       isMember,
       paymentMethod,
-      groupMeta
+      groupMeta,
+      currentUser
     );
     if (!result) return null;
     setMenu(result.nextMenu);
@@ -292,7 +389,9 @@ export default function App() {
         idx + 1,
         order.cart,
         order.isMember,
-        order.paymentMethod
+        order.paymentMethod,
+        undefined,
+        currentUser
       );
       if (res) {
         workingMenu = res.nextMenu;
@@ -319,6 +418,52 @@ export default function App() {
     );
   };
 
+  const handleRestockMenu = (menuId: string, addQty: number) => {
+    if (!isOwner || addQty <= 0) return;
+    setMenu((prev) =>
+      prev.map((item) =>
+        item.id === menuId
+          ? { ...item, remainingStock: item.remainingStock + addQty }
+          : item
+      )
+    );
+  };
+
+  const handleUpdateDailyStock = (menuId: string, dailyStock: number) => {
+    if (!isOwner || dailyStock < 1) return;
+    setMenu((prev) =>
+      prev.map((item) =>
+        item.id === menuId ? { ...item, dailyStock } : item
+      )
+    );
+  };
+
+  const handleToggleMenuActive = (menuId: string) => {
+    if (!isOwner) return;
+    setMenu((prev) =>
+      prev.map((item) =>
+        item.id === menuId
+          ? { ...item, isActive: item.isActive === false }
+          : item
+      )
+    );
+  };
+
+  const handleAddMenuItem = (newItem: Omit<MenuItem, 'id'>) => {
+    if (!isOwner) return;
+    const baseSlug = newItem.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const id = `${baseSlug || 'menu'}-${Date.now().toString(36)}`;
+    setMenu((prev) => [...prev, { ...newItem, id }]);
+  };
+
+  const handleUpdateOwnerPin = (newPin: string) => {
+    if (!isOwner || !isValidPinString(newPin)) return;
+    setOwnerPin(newPin);
+  };
+
   const handleResetMenuPricing = () => {
     if (!isOwner) return;
     const initialMap = new Map(INITIAL_MENU.map((m) => [m.id, m]));
@@ -331,10 +476,137 @@ export default function App() {
     );
   };
 
+  const handleVoidSale = (saleId: string, reason: string) => {
+    if (!isOwner || !currentUser) return;
+    const target = sales.find((s) => s.id === saleId);
+    if (!target || target.isVoided) return;
+
+    const qtyByMenuId = new Map<string, number>();
+    for (const line of target.items) {
+      qtyByMenuId.set(line.menuId, (qtyByMenuId.get(line.menuId) ?? 0) + line.qty);
+    }
+
+    setMenu((prev) =>
+      prev.map((item) => {
+        const restoreQty = qtyByMenuId.get(item.id) ?? 0;
+        if (restoreQty === 0) return item;
+        return {
+          ...item,
+          remainingStock: item.remainingStock + restoreQty,
+        };
+      })
+    );
+
+    setSales((prev) =>
+      prev.map((sale) =>
+        sale.id === saleId
+          ? {
+              ...sale,
+              isVoided: true,
+              voidedAt: new Date().toISOString(),
+              voidedBy: currentUser.fullName,
+              voidReason: reason,
+            }
+          : sale
+      )
+    );
+  };
+
+  const handleAddExpense = (input: {
+    title: string;
+    category: ExpenseCategory;
+    amount: number;
+    paidFromCashDrawer: boolean;
+  }) => {
+    if (!isOwner || !currentUser) return;
+    const nextExpense: ExpenseRecord = {
+      id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      title: input.title,
+      category: input.category,
+      amount: input.amount,
+      paidFromCashDrawer: input.paidFromCashDrawer,
+      recordedBy: currentUser.fullName,
+    };
+    setExpenses((prev) => [nextExpense, ...prev]);
+  };
+
+  const handleDeleteExpense = (expenseId: string) => {
+    if (!isOwner) return;
+    setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+  };
+
+  const handleUpdateShiftCash = (next: ShiftCashSettings) => {
+    setShiftCash((prev) => ({
+      openingCash: isOwner ? next.openingCash : prev.openingCash,
+      countedCash: next.countedCash,
+    }));
+  };
+
+  const handleCloseDayAndArchive = () => {
+    if (!isOwner || !currentUser) return;
+    const stats = computeEndOfDayStats(sales, menu, expenses);
+    const expectedCash =
+      shiftCash.openingCash + stats.totalCashSales - stats.cashDrawerExpenses;
+    const cashVariance =
+      shiftCash.countedCash !== null
+        ? shiftCash.countedCash - expectedCash
+        : null;
+
+    const now = new Date();
+    const archive: DailyArchiveRecord = {
+      id: `arch-${Date.now()}`,
+      dateLabel: now.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }),
+      closedAt: now.toISOString(),
+      closedBy: currentUser.fullName,
+      totalTransactions: stats.totalTransactions,
+      voidedTransactions: stats.voidedTransactions,
+      totalUnitsSold: stats.totalUnitsSold,
+      omzet: stats.omzet,
+      totalHpp: stats.totalHpp,
+      totalDiscounts: stats.totalDiscounts,
+      totalCashSales: stats.totalCashSales,
+      totalQrisSales: stats.totalQrisSales,
+      totalQrisFee: stats.totalQrisFee,
+      grossProfitAfterQris: stats.grossProfitAfterQris,
+      totalExpenses: stats.totalExpenses,
+      netOperatingProfit: stats.netOperatingProfit,
+      openingCash: shiftCash.openingCash,
+      expectedCashInDrawer: expectedCash,
+      countedCash: shiftCash.countedCash,
+      cashVariance,
+      groupOrderCount: stats.groupOrderCount,
+      groupOrderRevenue: stats.groupOrderRevenue,
+      bestSellerNames: stats.bestSellingMenus.map((m) => `${m.name} (${m.unitsSold})`),
+    };
+
+    setArchives((prev) => [archive, ...prev]);
+    setSales([]);
+    setExpenses([]);
+    setShiftCash((prev) => ({ ...prev, countedCash: null }));
+    setMenu((prev) =>
+      prev.map((item) => ({ ...item, remainingStock: item.dailyStock }))
+    );
+  };
+
+  const handleDeleteArchive = (archiveId: string) => {
+    if (!isOwner) return;
+    setArchives((prev) => prev.filter((a) => a.id !== archiveId));
+  };
+
   const handleResetShift = () => {
     if (!isOwner) return;
-    setMenu(INITIAL_MENU);
+    setMenu((prev) =>
+      prev.map((item) => ({ ...item, remainingStock: item.dailyStock }))
+    );
     setSales([]);
+    setExpenses([]);
+    setShiftCash((prev) => ({ ...prev, countedCash: null }));
     setIsResetModalOpen(false);
   };
 
@@ -360,7 +632,7 @@ export default function App() {
   };
 
   const groupOrders = useMemo(
-    () => sales.filter((s) => s.isGroupOrder),
+    () => sales.filter((s) => s.isGroupOrder && !s.isVoided),
     [sales]
   );
 
@@ -556,6 +828,8 @@ export default function App() {
           <PosCashierScreen
             menu={menu}
             nextOrderNumber={nextOrderNumber}
+            isOwner={isOwner}
+            ownerPin={ownerPin}
             onRecordSale={handleRecordSale}
           />
         )}
@@ -570,14 +844,30 @@ export default function App() {
           <EndOfDayReportScreen
             sales={sales}
             menu={menu}
+            expenses={expenses}
+            shiftCash={shiftCash}
+            archives={archives}
+            isOwner={isOwner}
             onGoToPos={() => setActiveScreen('pos')}
             onLoadSampleDay={handleLoadSampleDay}
+            onVoidSale={handleVoidSale}
+            onAddExpense={handleAddExpense}
+            onDeleteExpense={handleDeleteExpense}
+            onUpdateShiftCash={handleUpdateShiftCash}
+            onCloseDayAndArchive={handleCloseDayAndArchive}
+            onDeleteArchive={handleDeleteArchive}
           />
         )}
         {effectiveScreen === 'margin' && isOwner && (
           <MenuMarginScreen
             menu={menu}
+            ownerPin={ownerPin}
             onUpdatePriceOrHpp={handleUpdatePriceOrHpp}
+            onRestockMenu={handleRestockMenu}
+            onUpdateDailyStock={handleUpdateDailyStock}
+            onToggleMenuActive={handleToggleMenuActive}
+            onAddMenuItem={handleAddMenuItem}
+            onUpdateOwnerPin={handleUpdateOwnerPin}
             onResetMenuPricing={handleResetMenuPricing}
           />
         )}
@@ -600,7 +890,7 @@ export default function App() {
                 Reset Data Shift Hari Ini?
               </h2>
               <p className="text-sm text-light-on-surface-variant">
-                Semua transaksi hari ini akan dihapus dan stok seluruh menu dikembalikan ke stok harian awal.
+                Transaksi dan pengeluaran shift ini akan dihapus tanpa disimpan ke arsip, dan stok seluruh menu dikembalikan ke stok harian.
               </p>
             </div>
             <div className="flex items-center justify-end gap-2.5">

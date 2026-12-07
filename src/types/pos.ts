@@ -8,6 +8,8 @@ export type GroupPickupStatus = 'pending' | 'ready' | 'picked_up';
 
 export type UserRole = 'kasir' | 'owner';
 
+export type ExpenseCategory = 'Bahan Tambahan' | 'Operasional' | 'Gaji & Lainnya';
+
 export interface StoredUserAccount {
   id: string;
   fullName: string;
@@ -40,6 +42,7 @@ export interface MenuItem {
   dailyStock: number; // Stok awal per hari
   remainingStock: number; // Sisa stok saat ini
   isBestSeller: boolean;
+  isActive?: boolean; // Default true jika undefined
 }
 
 export interface CartLine {
@@ -100,11 +103,58 @@ export interface SaleRecord {
   totalHpp: number;
   qrisFee: number; // 0.7% ditanggung kedai jika QRIS
   grossProfitAfterQris: number; // netTotal - totalHpp - qrisFee
+  cashierName?: string;
+  cashierRole?: UserRole;
+  isVoided?: boolean;
+  voidedAt?: string;
+  voidedBy?: string;
+  voidReason?: string;
   isGroupOrder?: boolean;
   organizationName?: string;
   pickupTime?: string;
   pickupStatus?: GroupPickupStatus;
   buMayaApproved?: boolean;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  timestamp: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: number;
+  paidFromCashDrawer: boolean;
+  recordedBy: string;
+}
+
+export interface ShiftCashSettings {
+  openingCash: number;
+  countedCash: number | null;
+}
+
+export interface DailyArchiveRecord {
+  id: string;
+  dateLabel: string;
+  closedAt: string;
+  closedBy: string;
+  totalTransactions: number;
+  voidedTransactions: number;
+  totalUnitsSold: number;
+  omzet: number;
+  totalHpp: number;
+  totalDiscounts: number;
+  totalCashSales: number;
+  totalQrisSales: number;
+  totalQrisFee: number;
+  grossProfitAfterQris: number;
+  totalExpenses: number;
+  netOperatingProfit: number;
+  openingCash: number;
+  expectedCashInDrawer: number;
+  countedCash: number | null;
+  cashVariance: number | null;
+  groupOrderCount: number;
+  groupOrderRevenue: number;
+  bestSellerNames: string[];
 }
 
 export interface MarginMetrics {
