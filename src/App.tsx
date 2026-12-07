@@ -1,17 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Coffee,
   Calculator,
+  PackageCheck,
   RotateCcw,
   Table2,
 } from 'lucide-react';
 import { EndOfDayReportScreen } from './components/EndOfDayReportScreen';
 import { MenuMarginScreen } from './components/MenuMarginScreen';
+import { PickupScreen } from './components/PickupScreen';
 import { PosCashierScreen } from './components/PosCashierScreen';
 import { INITIAL_MENU } from './data/initialMenu';
 import {
   CartLine,
+  GroupOrderMeta,
+  GroupPickupStatus,
   MenuItem,
   PaymentMethod,
   SaleItemSnapshot,
@@ -26,10 +30,15 @@ import {
   writeStoredJson,
 } from './utils/storage';
 
-type ScreenKey = 'pos' | 'report' | 'margin';
+type ScreenKey = 'pos' | 'pickup' | 'report' | 'margin';
 
 function isValidScreenKey(value: unknown): value is ScreenKey {
-  return value === 'pos' || value === 'report' || value === 'margin';
+  return (
+    value === 'pos' ||
+    value === 'pickup' ||
+    value === 'report' ||
+    value === 'margin'
+  );
 }
 
 export default function App() {
@@ -85,7 +94,8 @@ export default function App() {
     orderIndex: number,
     cart: CartLine[],
     isMember: boolean,
-    paymentMethod: PaymentMethod
+    paymentMethod: PaymentMethod,
+    groupMeta?: GroupOrderMeta
   ): { sale: SaleRecord; nextMenu: MenuItem[] } | null => {
     if (cart.length === 0) return null;
 
@@ -100,11 +110,13 @@ export default function App() {
       validatedLines.push(line);
     }
 
+    const isGroupOrder = Boolean(groupMeta);
     const pricing = calculateOrderPricing(
       validatedLines,
       currentMenu,
       isMember,
-      paymentMethod
+      paymentMethod,
+      isGroupOrder
     );
 
     const itemSnapshots: SaleItemSnapshot[] = validatedLines.map((line) => {
@@ -136,6 +148,15 @@ export default function App() {
       totalHpp: pricing.totalHpp,
       qrisFee: pricing.qrisFee,
       grossProfitAfterQris: pricing.projectedGrossProfit,
+      ...(groupMeta
+        ? {
+            isGroupOrder: true,
+            organizationName: groupMeta.organizationName,
+            pickupTime: groupMeta.pickupTime,
+            pickupStatus: 'pending' as GroupPickupStatus,
+            buMayaApproved: groupMeta.buMayaApproved,
+          }
+        : {}),
     };
 
     const qtySoldById = new Map(validatedLines.map((l) => [l.menuId, l.qty]));
@@ -154,19 +175,37 @@ export default function App() {
   const handleRecordSale = (
     cart: CartLine[],
     isMember: boolean,
-    paymentMethod: PaymentMethod
+    paymentMethod: PaymentMethod,
+    groupMeta?: GroupOrderMeta
   ): SaleRecord | null => {
     const result = createSaleFromCart(
       menu,
       sales.length + 1,
       cart,
       isMember,
-      paymentMethod
+      paymentMethod,
+      groupMeta
     );
     if (!result) return null;
     setMenu(result.nextMenu);
     setSales((prev) => [result.sale, ...prev]);
     return result.sale;
+  };
+
+  const handleCycleGroupStatus = (orderId: string) => {
+    setSales((prev) =>
+      prev.map((sale) => {
+        if (sale.id !== orderId || !sale.isGroupOrder) return sale;
+        const current: GroupPickupStatus = sale.pickupStatus ?? 'pending';
+        const next: GroupPickupStatus =
+          current === 'pending'
+            ? 'ready'
+            : current === 'ready'
+            ? 'picked_up'
+            : 'pending';
+        return { ...sale, pickupStatus: next };
+      })
+    );
   };
 
   const handleLoadSampleDay = () => {
@@ -267,12 +306,31 @@ export default function App() {
     setIsResetModalOpen(false);
   };
 
+  const groupOrders = useMemo(
+    () => sales.filter((s) => s.isGroupOrder),
+    [sales]
+  );
+
+  const pendingPickupCount = useMemo(
+    () =>
+      groupOrders.filter((o) => (o.pickupStatus ?? 'pending') !== 'picked_up')
+        .length,
+    [groupOrders]
+  );
+
   const navItems: Array<{
     key: ScreenKey;
     label: string;
     icon: typeof Calculator;
+    badge?: number;
   }> = [
     { key: 'pos', label: 'Kasir & Diskon', icon: Calculator },
+    {
+      key: 'pickup',
+      label: 'Pickup',
+      icon: PackageCheck,
+      badge: pendingPickupCount,
+    },
     { key: 'report', label: 'Laporan Harian', icon: BarChart3 },
     { key: 'margin', label: 'Menu & Margin', icon: Table2 },
   ];
@@ -326,6 +384,17 @@ export default function App() {
                   >
                     <Icon className="w-4 h-4 shrink-0" />
                     <span>{nav.label}</span>
+                    {nav.badge !== undefined && (
+                      <span
+                        className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full font-mono text-xs font-bold tabular-nums ${
+                          nav.badge > 0
+                            ? 'bg-light-primary text-light-on-primary'
+                            : 'bg-light-surface-container-highest text-light-on-surface-variant'
+                        }`}
+                      >
+                        {nav.badge}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -363,6 +432,17 @@ export default function App() {
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{nav.label}</span>
+                {nav.badge !== undefined && (
+                  <span
+                    className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full font-mono text-[11px] font-bold tabular-nums ${
+                      nav.badge > 0
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'bg-light-surface-container-highest text-light-on-surface-variant'
+                    }`}
+                  >
+                    {nav.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -376,6 +456,13 @@ export default function App() {
             menu={menu}
             nextOrderNumber={nextOrderNumber}
             onRecordSale={handleRecordSale}
+          />
+        )}
+        {activeScreen === 'pickup' && (
+          <PickupScreen
+            groupOrders={groupOrders}
+            onCycleStatus={handleCycleGroupStatus}
+            onGoToPos={() => setActiveScreen('pos')}
           />
         )}
         {activeScreen === 'report' && (

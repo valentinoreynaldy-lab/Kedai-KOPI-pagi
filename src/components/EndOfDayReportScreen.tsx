@@ -8,6 +8,7 @@ import {
   Receipt,
   Sparkles,
   TrendingUp,
+  Users,
   Wallet,
 } from 'lucide-react';
 import { MenuItem, SaleRecord } from '../types/pos';
@@ -191,6 +192,53 @@ export const EndOfDayReportScreen: React.FC<EndOfDayReportScreenProps> = ({
             </article>
           </section>
 
+          {/* Group Order Summary Strip */}
+          <section
+            aria-label="Ringkasan Pesanan Grup"
+            className="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-5 flex flex-col gap-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-light-outline-variant">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-light-primary shrink-0" />
+                <h2 className="font-headline text-base font-semibold text-light-on-surface">
+                  Ringkasan Pesanan Grup
+                </h2>
+              </div>
+              <span className="text-xs text-light-on-surface-variant">
+                Sudah termasuk dalam omzet, laba kotor, dan menu terlaris di atas.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span className="text-xs font-semibold text-light-on-surface-variant">
+                  Jumlah Pesanan Grup
+                </span>
+                <span className="font-headline text-xl font-bold text-light-on-surface font-mono tabular-nums">
+                  {stats.groupOrderCount} pesanan
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span className="text-xs font-semibold text-light-on-surface-variant">
+                  Total Diskon Pesanan Grup
+                </span>
+                <span className="font-headline text-xl font-bold text-light-error font-mono tabular-nums">
+                  {formatRupiah(stats.groupDiscountTotal)}
+                </span>
+              </div>
+
+              <div className="p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span className="text-xs font-semibold text-light-on-surface-variant">
+                  Omzet Pesanan Grup
+                </span>
+                <span className="font-headline text-xl font-bold text-light-primary font-mono tabular-nums">
+                  {formatRupiah(stats.groupOrderRevenue)}
+                </span>
+              </div>
+            </div>
+          </section>
+
           {/* Bottom Split: Stock Under 20% + Revenue & Fee Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Items with stock under 20% */}
@@ -299,7 +347,7 @@ export const EndOfDayReportScreen: React.FC<EndOfDayReportScreenProps> = ({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-light-on-surface-variant">
-                    Total Diskon (Member &amp; Paket Hemat)
+                    Total Diskon (Member, Grup &amp; Paket Hemat)
                   </span>
                   <span className="font-mono tabular-nums text-light-error">
                     −{formatRupiah(stats.totalDiscounts)}
@@ -418,9 +466,19 @@ export const EndOfDayReportScreen: React.FC<EndOfDayReportScreenProps> = ({
                     className="hover:bg-light-surface-container-low transition-colors"
                   >
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-light-on-surface whitespace-nowrap">
-                      #{sale.orderNumber}
+                      <div>#{sale.orderNumber}</div>
+                      {sale.isGroupOrder && (
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded-full bg-light-surface-container text-light-primary font-sans text-[10px] font-semibold">
+                          Grup · {sale.pickupTime || '12.00'}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-light-on-surface">
+                      {sale.isGroupOrder && sale.organizationName && (
+                        <div className="text-xs font-semibold text-light-primary mb-0.5">
+                          {sale.organizationName}
+                        </div>
+                      )}
                       {sale.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
                     </td>
                     <td className="px-4 py-3 text-xs text-light-on-surface-variant">

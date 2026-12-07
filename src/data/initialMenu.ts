@@ -5,6 +5,11 @@ export const QRIS_FEE_RATE = 0.007; // 0.7% fee borne by shop
 export const MEMBER_DRINK_DISCOUNT_RATE = 0.1; // 10% off drinks only
 export const PAKET_HEMAT_DISCOUNT_PER_PAIR = 3000; // -Rp 3.000 per 1 drink + 1 food pair
 export const LOW_STOCK_THRESHOLD_PCT = 20; // Under 20%
+export const GROUP_ORDER_MIN_DRINKS = 10; // Minimum 10 drinks for group order
+export const GROUP_DRINK_DISCOUNT_RATE = 0.1; // 10% off drinks only for group order
+export const GROUP_ORDER_CUTOFF_HOUR = 10; // Cutoff 10:00 same day
+export const DEFAULT_GROUP_PICKUP_TIME = '12.00';
+export const GROUP_PICKUP_TIME_OPTIONS = ['11.30', '12.00', '12.30', '13.00'] as const;
 
 export const INITIAL_MENU: MenuItem[] = [
   {

@@ -2,7 +2,15 @@ export type MenuCategory = 'Minuman' | 'Makanan';
 
 export type PaymentMethod = 'cash' | 'qris';
 
-export type DiscountType = 'none' | 'member' | 'paket_hemat';
+export type DiscountType = 'none' | 'member' | 'paket_hemat' | 'group';
+
+export type GroupPickupStatus = 'pending' | 'ready' | 'picked_up';
+
+export interface GroupOrderMeta {
+  organizationName: string;
+  pickupTime: string;
+  buMayaApproved: boolean;
+}
 
 export interface MenuItem {
   id: string;
@@ -25,6 +33,7 @@ export interface DiscountBreakdown {
   appliedLabel: string;
   appliedAmount: number;
   memberEligibleAmount: number;
+  groupEligibleAmount: number;
   paketHematEligibleAmount: number;
   paketHematPairs: number;
   bothEligible: boolean;
@@ -42,6 +51,8 @@ export interface OrderPricingSummary {
   netTotal: number;
   qrisFee: number;
   projectedGrossProfit: number;
+  blendedMarginPct: number;
+  isBlendedMarginBelowThreshold: boolean;
 }
 
 export interface SaleItemSnapshot {
@@ -70,6 +81,11 @@ export interface SaleRecord {
   totalHpp: number;
   qrisFee: number; // 0.7% ditanggung kedai jika QRIS
   grossProfitAfterQris: number; // netTotal - totalHpp - qrisFee
+  isGroupOrder?: boolean;
+  organizationName?: string;
+  pickupTime?: string;
+  pickupStatus?: GroupPickupStatus;
+  buMayaApproved?: boolean;
 }
 
 export interface MarginMetrics {

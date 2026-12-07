@@ -1,19 +1,29 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
   Check,
   CheckCircle2,
+  Clock,
   GraduationCap,
   Minus,
   Plus,
   QrCode,
   ReceiptText,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_GROUP_PICKUP_TIME,
+  GROUP_ORDER_CUTOFF_HOUR,
+  GROUP_ORDER_MIN_DRINKS,
+  GROUP_PICKUP_TIME_OPTIONS,
+  LOW_STOCK_THRESHOLD_PCT,
+} from '../data/initialMenu';
+import {
   CartLine,
+  GroupOrderMeta,
   MenuCategory,
   MenuItem,
   PaymentMethod,
@@ -33,7 +43,8 @@ interface PosCashierScreenProps {
   onRecordSale: (
     cart: CartLine[],
     isMember: boolean,
-    paymentMethod: PaymentMethod
+    paymentMethod: PaymentMethod,
+    groupMeta?: GroupOrderMeta
   ) => SaleRecord | null;
 }
 
@@ -45,11 +56,29 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
   const [activeTab, setActiveTab] = useState<MenuCategory>('Minuman');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [isMember, setIsMember] = useState<boolean>(false);
+  const [isGroupOrder, setIsGroupOrder] = useState<boolean>(false);
+  const [organizationName, setOrganizationName] = useState<string>('');
+  const [pickupTime, setPickupTime] = useState<string>(DEFAULT_GROUP_PICKUP_TIME);
+  const [buMayaApproved, setBuMayaApproved] = useState<boolean>(false);
+  const [cutoffOverride, setCutoffOverride] = useState<boolean>(false);
+  const [currentHour, setCurrentHour] = useState<number>(() =>
+    new Date().getHours()
+  );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('qris');
   const [isSummaryOpen, setIsSummaryOpen] = useState<boolean>(false);
   const [lastCompletedSale, setLastCompletedSale] = useState<SaleRecord | null>(
     null
   );
+  const [lastSavedLowStockNames, setLastSavedLowStockNames] = useState<
+    string[]
+  >([]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCurrentHour(new Date().getHours());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const cartQtyById = useMemo(() => {
     const map = new Map<string, number>();
@@ -86,12 +115,64 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
   );
 
   const pricing = useMemo(
-    () => calculateOrderPricing(cart, menu, isMember, paymentMethod),
-    [cart, menu, isMember, paymentMethod]
+    () => calculateOrderPricing(cart, menu, isMember, paymentMethod, isGroupOrder),
+    [cart, menu, isMember, paymentMethod, isGroupOrder]
   );
+
+  const insufficientStockItems = useMemo(() => {
+    const result: Array<{ name: string; remainingStock: number; qty: number }> = [];
+    for (const line of cart) {
+      const item = menuById.get(line.menuId);
+      if (item && line.qty > item.remainingStock) {
+        result.push({
+          name: item.name,
+          remainingStock: item.remainingStock,
+          qty: line.qty,
+        });
+      }
+    }
+    return result;
+  }, [cart, menuById]);
+
+  const projectedLowStockItems = useMemo(() => {
+    const result: Array<{ name: string; postRemaining: number; dailyStock: number }> =
+      [];
+    for (const line of cart) {
+      const item = menuById.get(line.menuId);
+      if (!item || line.qty <= 0 || item.dailyStock <= 0) continue;
+      const postRemaining = Math.max(0, item.remainingStock - line.qty);
+      const pct = (postRemaining / item.dailyStock) * 100;
+      if (pct < LOW_STOCK_THRESHOLD_PCT) {
+        result.push({
+          name: item.name,
+          postRemaining,
+          dailyStock: item.dailyStock,
+        });
+      }
+    }
+    return result;
+  }, [cart, menuById]);
+
+  const isAfterCutoff = currentHour >= GROUP_ORDER_CUTOFF_HOUR;
+  const drinksMissing = Math.max(0, GROUP_ORDER_MIN_DRINKS - pricing.drinksCount);
+  const hasEnoughDrinks = pricing.drinksCount >= GROUP_ORDER_MIN_DRINKS;
+  const hasOrgName = organizationName.trim().length > 0;
+  const needsBuMayaApproval =
+    isGroupOrder && cart.length > 0 && pricing.isBlendedMarginBelowThreshold;
+  const isMarginReady = !needsBuMayaApproval || buMayaApproved;
+  const isGroupCoreValid =
+    isGroupOrder &&
+    cart.length > 0 &&
+    hasEnoughDrinks &&
+    hasOrgName &&
+    insufficientStockItems.length === 0 &&
+    isMarginReady;
+  const isGroupReadyToSave =
+    isGroupCoreValid && (!isAfterCutoff || cutoffOverride);
 
   const handleIncrement = (item: MenuItem) => {
     setLastCompletedSale(null);
+    setLastSavedLowStockNames([]);
     const currentQty = cartQtyById.get(item.id) ?? 0;
     if (item.remainingStock <= 0 || currentQty >= item.remainingStock) {
       return;
@@ -109,6 +190,7 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
 
   const handleDecrement = (menuId: string) => {
     setLastCompletedSale(null);
+    setLastSavedLowStockNames([]);
     setCart((prev) => {
       const existing = prev.find((l) => l.menuId === menuId);
       if (!existing) return prev;
@@ -124,22 +206,80 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
   const handleClearCart = () => {
     setCart([]);
     setIsMember(false);
+    setOrganizationName('');
+    setPickupTime(DEFAULT_GROUP_PICKUP_TIME);
+    setBuMayaApproved(false);
+    setCutoffOverride(false);
     setIsSummaryOpen(false);
   };
 
   const handleConfirmPayment = () => {
+    const lowStockNames = projectedLowStockItems.map(
+      (item) => `${item.name} (sisa ${item.postRemaining}/${item.dailyStock})`
+    );
     const recorded = onRecordSale(cart, isMember, paymentMethod);
     if (recorded) {
       setLastCompletedSale(recorded);
+      setLastSavedLowStockNames(lowStockNames);
       setCart([]);
       setIsMember(false);
       setIsSummaryOpen(false);
     }
   };
 
+  const handleSaveGroupOrder = () => {
+    const lowStockNames = projectedLowStockItems.map(
+      (item) => `${item.name} (sisa ${item.postRemaining}/${item.dailyStock})`
+    );
+    const recorded = onRecordSale(cart, isMember, paymentMethod, {
+      organizationName: organizationName.trim(),
+      pickupTime: pickupTime || DEFAULT_GROUP_PICKUP_TIME,
+      buMayaApproved: needsBuMayaApproval ? buMayaApproved : false,
+    });
+    if (recorded) {
+      setLastCompletedSale(recorded);
+      setLastSavedLowStockNames(lowStockNames);
+      setCart([]);
+      setIsMember(false);
+      setOrganizationName('');
+      setPickupTime(DEFAULT_GROUP_PICKUP_TIME);
+      setBuMayaApproved(false);
+      setCutoffOverride(false);
+      setIsGroupOrder(false);
+    }
+  };
+
+  const handleCutoffOverride = () => {
+    setCutoffOverride(true);
+    if (isGroupCoreValid) {
+      const lowStockNames = projectedLowStockItems.map(
+        (item) => `${item.name} (sisa ${item.postRemaining}/${item.dailyStock})`
+      );
+      const recorded = onRecordSale(cart, isMember, paymentMethod, {
+        organizationName: organizationName.trim(),
+        pickupTime: pickupTime || DEFAULT_GROUP_PICKUP_TIME,
+        buMayaApproved: needsBuMayaApproval ? buMayaApproved : false,
+      });
+      if (recorded) {
+        setLastCompletedSale(recorded);
+        setLastSavedLowStockNames(lowStockNames);
+        setCart([]);
+        setIsMember(false);
+        setOrganizationName('');
+        setPickupTime(DEFAULT_GROUP_PICKUP_TIME);
+        setBuMayaApproved(false);
+        setCutoffOverride(false);
+        setIsGroupOrder(false);
+      }
+    }
+  };
+
   const memberWon =
     pricing.discount.appliedAmount > 0 &&
     pricing.discount.appliedType === 'member';
+  const groupWon =
+    pricing.discount.appliedAmount > 0 &&
+    pricing.discount.appliedType === 'group';
   const paketWon =
     pricing.discount.appliedAmount > 0 &&
     pricing.discount.appliedType === 'paket_hemat';
@@ -149,26 +289,42 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
       {lastCompletedSale && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-success-container border border-success text-on-success-container text-sm font-semibold"
+          className="flex flex-col gap-2 px-4 py-3 rounded-xl bg-success-container border border-success text-on-success-container text-sm font-semibold"
         >
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>
-              Transaksi #{lastCompletedSale.orderNumber} tercatat ·{' '}
-              <span className="font-mono tabular-nums">
-                {formatRupiah(lastCompletedSale.netTotal)}
-              </span>{' '}
-              ({lastCompletedSale.paymentMethod === 'qris' ? 'QRIS' : 'Cash / Tunai'})
-            </span>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                {lastCompletedSale.isGroupOrder
+                  ? `Pesanan Grup #${lastCompletedSale.orderNumber} (${lastCompletedSale.organizationName}) · Ambil ${lastCompletedSale.pickupTime}`
+                  : `Transaksi #${lastCompletedSale.orderNumber} tercatat`}{' '}
+                ·{' '}
+                <span className="font-mono tabular-nums">
+                  {formatRupiah(lastCompletedSale.netTotal)}
+                </span>{' '}
+                ({lastCompletedSale.paymentMethod === 'qris' ? 'QRIS' : 'Tunai'})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setLastCompletedSale(null);
+                setLastSavedLowStockNames([]);
+              }}
+              aria-label="Tutup notifikasi"
+              className="p-1 rounded hover:bg-white/50 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setLastCompletedSale(null)}
-            aria-label="Tutup notifikasi"
-            className="p-1 rounded hover:bg-white/50 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {lastSavedLowStockNames.length > 0 && (
+            <div className="flex items-center gap-2 text-xs px-3 py-1.5 rounded-lg bg-warning-container text-on-warning-container border border-warning">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Peringatan stok &lt;20%: {lastSavedLowStockNames.join(', ')}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -368,7 +524,7 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={cart.length === 0 && !isMember}
+                disabled={cart.length === 0 && !isMember && !organizationName}
                 onClick={handleClearCart}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-low disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs font-semibold transition-colors"
               >
@@ -377,7 +533,7 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
               </button>
               <button
                 type="button"
-                disabled={cart.length === 0 && !isMember}
+                disabled={cart.length === 0 && !isMember && !organizationName}
                 onClick={handleClearCart}
                 className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-surface-container-lowest text-light-error border border-light-outline-variant hover:bg-light-error-container disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-xs font-semibold transition-colors"
               >
@@ -440,6 +596,116 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
             )}
           </div>
 
+          {/* Pesanan Grup Toggle & Details (Step 1 & 2) */}
+          <div className="flex flex-col gap-3 p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <Users className="w-5 h-5 text-light-primary shrink-0" />
+                <div className="flex flex-col">
+                  <span className="text-sm font-semibold text-light-on-surface">
+                    Pesanan Grup
+                  </span>
+                  <span className="text-xs text-light-on-surface-variant">
+                    Min. 10 minuman · Diskon 10% minuman
+                  </span>
+                </div>
+              </div>
+              <label className="inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={isGroupOrder}
+                  onChange={(e) => {
+                    setIsGroupOrder(e.target.checked);
+                    setBuMayaApproved(false);
+                  }}
+                  className="sr-only peer"
+                  aria-label="Aktifkan Pesanan Grup"
+                />
+                <span className="relative w-11 h-6 bg-light-surface-container-highest peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-light-primary rounded-full peer peer-checked:bg-light-primary after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-light-surface-container-lowest after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-5" />
+              </label>
+            </div>
+
+            {isGroupOrder && (
+              <div className="flex flex-col gap-3 pt-3 border-t border-light-outline-variant">
+                {/* Step 1: Organization Name & Pickup Time */}
+                <div className="flex flex-col gap-1">
+                  <label
+                    htmlFor="group-org-name"
+                    className="text-xs font-semibold text-light-on-surface"
+                  >
+                    Nama Organisasi
+                  </label>
+                  <input
+                    id="group-org-name"
+                    type="text"
+                    value={organizationName}
+                    onChange={(e) => setOrganizationName(e.target.value)}
+                    placeholder="Contoh: HIMA Manajemen / BEM"
+                    className="w-full px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-sm text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:outline-none focus:border-light-primary"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-light-on-surface">
+                      Jam Ambil
+                    </span>
+                    <span className="font-mono font-semibold text-light-primary tabular-nums">
+                      Default 12.00 · Dipilih: {pickupTime}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {GROUP_PICKUP_TIME_OPTIONS.map((timeOpt) => (
+                      <button
+                        key={timeOpt}
+                        type="button"
+                        onClick={() => setPickupTime(timeOpt)}
+                        className={`py-2 px-2 rounded-lg border font-mono text-xs font-semibold transition-colors cursor-pointer tabular-nums ${
+                          pickupTime === timeOpt
+                            ? 'bg-light-primary text-light-on-primary border-light-primary'
+                            : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:bg-light-surface-container'
+                        }`}
+                      >
+                        {timeOpt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Step 2: Drink Minimum Progress */}
+                <div className="flex flex-col gap-1.5 p-3 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-light-on-surface font-mono tabular-nums">
+                      Minuman: {pricing.drinksCount} / {GROUP_ORDER_MIN_DRINKS}
+                    </span>
+                    {hasEnoughDrinks ? (
+                      <span className="text-success font-semibold">
+                        Memenuhi syarat
+                      </span>
+                    ) : (
+                      <span className="text-light-error font-semibold tabular-nums">
+                        Kurang {drinksMissing} minuman
+                      </span>
+                    )}
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        hasEnoughDrinks ? 'bg-success' : 'bg-light-primary'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          (pricing.drinksCount / GROUP_ORDER_MIN_DRINKS) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Member Kampus Toggle */}
           <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
             <div className="flex items-center gap-2.5">
@@ -482,6 +748,8 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {pricing.discount.appliedType === 'paket_hemat'
                   ? 'Paket Hemat Dipilih'
+                  : pricing.discount.appliedType === 'group'
+                  ? 'Diskon Grup 10% Dipilih'
                   : pricing.discount.appliedType === 'member'
                   ? 'Member Kampus Dipilih'
                   : 'Tanpa Diskon'}
@@ -489,6 +757,23 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
             </div>
 
             <div className="grid grid-cols-1 gap-1.5">
+              {isGroupOrder && (
+                <div
+                  className={`flex items-center justify-between text-xs px-2.5 py-2 rounded-lg border ${
+                    groupWon
+                      ? 'bg-success-container border-success text-on-success-container font-semibold'
+                      : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface-variant'
+                  }`}
+                >
+                  <span>Pesanan Grup (10% minuman, min. 10)</span>
+                  <span className="font-mono tabular-nums font-semibold">
+                    {pricing.discount.groupEligibleAmount > 0
+                      ? `−${formatRupiah(pricing.discount.groupEligibleAmount)}`
+                      : 'Rp 0'}
+                  </span>
+                </div>
+              )}
+
               <div
                 className={`flex items-center justify-between text-xs px-2.5 py-2 rounded-lg border ${
                   memberWon
@@ -541,7 +826,7 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
                 }`}
               >
                 <Banknote className="w-4 h-4 shrink-0" />
-                Cash / Tunai
+                {isGroupOrder ? 'Tunai' : 'Cash / Tunai'}
               </button>
 
               <button
@@ -585,16 +870,136 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
             </div>
           </div>
 
-          {/* Primary Bayar CTA */}
-          <button
-            type="button"
-            disabled={cart.length === 0}
-            onClick={() => setIsSummaryOpen(true)}
-            className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-sm font-semibold transition-colors"
-          >
-            <ReceiptText className="w-4 h-4" />
-            Bayar · Cek Ringkasan
-          </button>
+          {/* Group Order Guards: Stock, Low Stock Warning, Margin Guard, 10:00 Cutoff */}
+          {isGroupOrder && insufficientStockItems.length > 0 && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 p-3 rounded-xl bg-light-error-container border border-light-error text-light-on-error-container text-xs font-semibold"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p>Stok tidak mencukupi untuk pesanan ini:</p>
+                {insufficientStockItems.map((err) => (
+                  <p key={err.name}>
+                    • {err.name} (sisa {err.remainingStock}, butuh {err.qty})
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {isGroupOrder && projectedLowStockItems.length > 0 && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 p-3 rounded-xl bg-warning-container border border-warning text-on-warning-container text-xs font-semibold"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p>Peringatan: stok item akan turun di bawah 20%:</p>
+                {projectedLowStockItems.map((warn) => (
+                  <p key={warn.name}>
+                    • {warn.name} (tersisa {warn.postRemaining}/{warn.dailyStock})
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {needsBuMayaApproval && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2.5 p-3.5 rounded-xl bg-light-error-container border border-light-error text-light-on-error-container"
+            >
+              <div className="flex items-start gap-2 text-xs font-semibold">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Margin pesanan setelah diskon{' '}
+                  <span className="font-mono tabular-nums">
+                    {formatPercent(pricing.blendedMarginPct)}
+                  </span>{' '}
+                  (di bawah batas minimal 40%).
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer bg-white/80 px-3 py-2 rounded-lg border border-light-error/40">
+                <input
+                  type="checkbox"
+                  checked={buMayaApproved}
+                  onChange={(e) => setBuMayaApproved(e.target.checked)}
+                  className="w-4 h-4 accent-light-primary cursor-pointer"
+                />
+                <span>Disetujui Bu Maya</span>
+              </label>
+            </div>
+          )}
+
+          {isGroupOrder && isAfterCutoff && (
+            <div
+              role="status"
+              className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border text-xs font-semibold ${
+                cutoffOverride
+                  ? 'bg-light-surface-container-low border-light-outline-variant text-light-on-surface-variant'
+                  : 'bg-warning-container border-warning text-on-warning-container'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>
+                  {cutoffOverride
+                    ? 'Lewat batas pesan 10.00 (diizinkan tetap simpan)'
+                    : 'Lewat batas pesan 10.00'}
+                </span>
+              </div>
+              {!cutoffOverride && (
+                <button
+                  type="button"
+                  onClick={handleCutoffOverride}
+                  className="px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary hover:bg-light-primary-container text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Tetap simpan
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Primary CTA: Save Group Order or Normal Bayar */}
+          {isGroupOrder ? (
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                disabled={!isGroupReadyToSave}
+                onClick={handleSaveGroupOrder}
+                className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-sm font-semibold transition-colors"
+              >
+                <Users className="w-4 h-4" />
+                Simpan Pesanan Grup
+              </button>
+              {!isGroupReadyToSave && (
+                <p className="text-xs text-center text-light-on-surface-variant font-medium">
+                  {!hasEnoughDrinks
+                    ? `Kurang ${drinksMissing} minuman lagi (minimal 10 minuman).`
+                    : !hasOrgName
+                    ? 'Isi nama organisasi terlebih dahulu.'
+                    : insufficientStockItems.length > 0
+                    ? 'Perbaiki item yang stoknya kurang.'
+                    : !isMarginReady
+                    ? 'Centang "Disetujui Bu Maya" terlebih dahulu.'
+                    : isAfterCutoff && !cutoffOverride
+                    ? 'Tap "Tetap simpan" karena sudah lewat jam 10.00.'
+                    : 'Lengkapi pesanan terlebih dahulu.'}
+                </p>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={cart.length === 0 || insufficientStockItems.length > 0}
+              onClick={() => setIsSummaryOpen(true)}
+              className="w-full inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-sm font-semibold transition-colors"
+            >
+              <ReceiptText className="w-4 h-4" />
+              Bayar · Cek Ringkasan
+            </button>
+          )}
         </aside>
       </div>
 

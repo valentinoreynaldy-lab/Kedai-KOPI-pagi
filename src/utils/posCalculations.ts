@@ -1,4 +1,6 @@
 import {
+  GROUP_DRINK_DISCOUNT_RATE,
+  GROUP_ORDER_MIN_DRINKS,
   MARGIN_MIN_THRESHOLD_PCT,
   MEMBER_DRINK_DISCOUNT_RATE,
   PAKET_HEMAT_DISCOUNT_PER_PAIR,
@@ -39,66 +41,97 @@ export function calculateDiscount(
   drinksSubtotal: number,
   drinksCount: number,
   foodCount: number,
-  isMember: boolean
+  isMember: boolean,
+  isGroupOrder = false
 ): DiscountBreakdown {
   const memberEligibleAmount = isMember
     ? Math.round(drinksSubtotal * MEMBER_DRINK_DISCOUNT_RATE)
     : 0;
+  const groupEligibleAmount =
+    isGroupOrder && drinksCount >= GROUP_ORDER_MIN_DRINKS
+      ? Math.round(drinksSubtotal * GROUP_DRINK_DISCOUNT_RATE)
+      : 0;
   const paketHematPairs = Math.min(drinksCount, foodCount);
   const paketHematEligibleAmount = paketHematPairs * PAKET_HEMAT_DISCOUNT_PER_PAIR;
-  const bothEligible = memberEligibleAmount > 0 && paketHematEligibleAmount > 0;
 
-  if (memberEligibleAmount === 0 && paketHematEligibleAmount === 0) {
+  const eligibleCount =
+    (memberEligibleAmount > 0 ? 1 : 0) +
+    (groupEligibleAmount > 0 ? 1 : 0) +
+    (paketHematEligibleAmount > 0 ? 1 : 0);
+  const bothEligible = eligibleCount > 1;
+
+  if (
+    memberEligibleAmount === 0 &&
+    groupEligibleAmount === 0 &&
+    paketHematEligibleAmount === 0
+  ) {
+    let explanation =
+      'Pasangkan 1 minuman + 1 makanan untuk Paket Hemat (-Rp 3.000) atau aktifkan Member Kampus.';
+    if (isGroupOrder && drinksCount < GROUP_ORDER_MIN_DRINKS) {
+      const remaining = GROUP_ORDER_MIN_DRINKS - drinksCount;
+      explanation = `Kurang ${remaining} minuman lagi untuk Diskon Grup 10% (min. ${GROUP_ORDER_MIN_DRINKS} minuman).`;
+    } else if (isMember) {
+      explanation =
+        'Tambah minuman untuk diskon Member 10%, atau pasangkan 1 minuman + 1 makanan untuk Paket Hemat.';
+    }
+
     return {
       appliedType: 'none',
       appliedLabel: 'Tanpa Diskon',
       appliedAmount: 0,
       memberEligibleAmount: 0,
+      groupEligibleAmount: 0,
       paketHematEligibleAmount: 0,
       paketHematPairs,
       bothEligible: false,
-      explanation: isMember
-        ? 'Tambah minuman untuk diskon Member 10%, atau pasangkan 1 minuman + 1 makanan untuk Paket Hemat.'
-        : 'Pasangkan 1 minuman + 1 makanan untuk Paket Hemat (-Rp 3.000) atau aktifkan Member Kampus.',
+      explanation,
     };
   }
 
-  if (bothEligible) {
-    if (paketHematEligibleAmount >= memberEligibleAmount) {
-      return {
-        appliedType: 'paket_hemat',
-        appliedLabel: `Paket Hemat (${paketHematPairs} pasang × Rp 3.000)`,
-        appliedAmount: paketHematEligibleAmount,
-        memberEligibleAmount,
-        paketHematEligibleAmount,
-        paketHematPairs,
-        bothEligible: true,
-        explanation: `Keduanya memenuhi syarat, tetapi diskon tidak digabung. Dipilih Paket Hemat (${formatRupiah(paketHematEligibleAmount)}) karena lebih besar/setara dengan Member Kampus (${formatRupiah(memberEligibleAmount)}).`,
-      };
-    }
+  // Pick the largest single discount (never stack)
+  if (
+    paketHematEligibleAmount > 0 &&
+    paketHematEligibleAmount >= groupEligibleAmount &&
+    paketHematEligibleAmount >= memberEligibleAmount
+  ) {
+    const comparedLabel =
+      groupEligibleAmount > 0
+        ? `Diskon Grup 10% (${formatRupiah(groupEligibleAmount)})`
+        : `Member Kampus (${formatRupiah(memberEligibleAmount)})`;
 
-    return {
-      appliedType: 'member',
-      appliedLabel: 'Member Kampus (10% Minuman)',
-      appliedAmount: memberEligibleAmount,
-      memberEligibleAmount,
-      paketHematEligibleAmount,
-      paketHematPairs,
-      bothEligible: true,
-      explanation: `Keduanya memenuhi syarat, tetapi diskon tidak digabung. Dipilih Member Kampus (${formatRupiah(memberEligibleAmount)}) karena lebih besar dari Paket Hemat (${formatRupiah(paketHematEligibleAmount)}).`,
-    };
-  }
-
-  if (paketHematEligibleAmount > 0) {
     return {
       appliedType: 'paket_hemat',
       appliedLabel: `Paket Hemat (${paketHematPairs} pasang × Rp 3.000)`,
       appliedAmount: paketHematEligibleAmount,
-      memberEligibleAmount: 0,
+      memberEligibleAmount,
+      groupEligibleAmount,
       paketHematEligibleAmount,
       paketHematPairs,
-      bothEligible: false,
-      explanation: `Otomatis aktif untuk ${paketHematPairs} pasang minuman + makanan.`,
+      bothEligible,
+      explanation: bothEligible
+        ? `Diskon tidak digabung. Dipilih Paket Hemat (${formatRupiah(paketHematEligibleAmount)}) karena lebih besar/setara dengan ${comparedLabel}.`
+        : `Otomatis aktif untuk ${paketHematPairs} pasang minuman + makanan.`,
+    };
+  }
+
+  if (groupEligibleAmount > 0 && groupEligibleAmount >= memberEligibleAmount) {
+    const explanation =
+      paketHematEligibleAmount > 0
+        ? `Diskon tidak digabung. Dipilih Diskon Grup 10% (${formatRupiah(groupEligibleAmount)}) karena lebih besar dari Paket Hemat (${formatRupiah(paketHematEligibleAmount)}).`
+        : isMember
+        ? 'Diskon tidak digabung. Dipilih Diskon Grup 10% khusus total item minuman.'
+        : 'Diskon Grup 10% berlaku khusus untuk total item minuman.';
+
+    return {
+      appliedType: 'group',
+      appliedLabel: 'Diskon Grup 10% (Minuman)',
+      appliedAmount: groupEligibleAmount,
+      memberEligibleAmount,
+      groupEligibleAmount,
+      paketHematEligibleAmount,
+      paketHematPairs,
+      bothEligible,
+      explanation,
     };
   }
 
@@ -107,10 +140,13 @@ export function calculateDiscount(
     appliedLabel: 'Member Kampus (10% Minuman)',
     appliedAmount: memberEligibleAmount,
     memberEligibleAmount,
-    paketHematEligibleAmount: 0,
-    paketHematPairs: 0,
-    bothEligible: false,
-    explanation: 'Diskon 10% berlaku khusus untuk total item minuman.',
+    groupEligibleAmount,
+    paketHematEligibleAmount,
+    paketHematPairs,
+    bothEligible,
+    explanation: bothEligible
+      ? `Diskon tidak digabung. Dipilih Member Kampus (${formatRupiah(memberEligibleAmount)}) karena lebih besar dari Paket Hemat (${formatRupiah(paketHematEligibleAmount)}).`
+      : 'Diskon 10% berlaku khusus untuk total item minuman.',
   };
 }
 
@@ -118,7 +154,8 @@ export function calculateOrderPricing(
   cart: CartLine[],
   menu: MenuItem[],
   isMember: boolean,
-  paymentMethod: PaymentMethod
+  paymentMethod: PaymentMethod,
+  isGroupOrder = false
 ): OrderPricingSummary {
   const menuById = new Map(menu.map((m) => [m.id, m]));
 
@@ -143,10 +180,19 @@ export function calculateOrderPricing(
   }
 
   const grossSubtotal = drinksSubtotal + foodSubtotal;
-  const discount = calculateDiscount(drinksSubtotal, drinksCount, foodCount, isMember);
+  const discount = calculateDiscount(
+    drinksSubtotal,
+    drinksCount,
+    foodCount,
+    isMember,
+    isGroupOrder
+  );
   const netTotal = Math.max(0, grossSubtotal - discount.appliedAmount);
   const qrisFee = paymentMethod === 'qris' ? Math.round(netTotal * QRIS_FEE_RATE) : 0;
   const projectedGrossProfit = netTotal - totalHpp - qrisFee;
+  const blendedMarginPct = netTotal > 0 ? ((netTotal - totalHpp) / netTotal) * 100 : 0;
+  const isBlendedMarginBelowThreshold =
+    netTotal > 0 && blendedMarginPct < MARGIN_MIN_THRESHOLD_PCT;
 
   return {
     grossSubtotal,
@@ -159,6 +205,8 @@ export function calculateOrderPricing(
     netTotal,
     qrisFee,
     projectedGrossProfit,
+    blendedMarginPct,
+    isBlendedMarginBelowThreshold,
   };
 }
 
@@ -172,6 +220,9 @@ export interface EndOfDayStats {
   totalQrisFee: number;
   totalCashSales: number;
   grossProfitAfterQris: number;
+  groupOrderCount: number;
+  groupDiscountTotal: number;
+  groupOrderRevenue: number;
   bestSellingMenus: Array<{
     menuId: string;
     name: string;
@@ -208,6 +259,9 @@ export function computeEndOfDayStats(sales: SaleRecord[], menu: MenuItem[]): End
   let totalQrisSales = 0;
   let totalQrisFee = 0;
   let totalCashSales = 0;
+  let groupOrderCount = 0;
+  let groupDiscountTotal = 0;
+  let groupOrderRevenue = 0;
 
   const perItemMap = new Map<
     string,
@@ -227,6 +281,12 @@ export function computeEndOfDayStats(sales: SaleRecord[], menu: MenuItem[]): End
     totalHpp += sale.totalHpp;
     totalDiscounts += sale.discountAmount;
     totalQrisFee += sale.qrisFee;
+
+    if (sale.isGroupOrder) {
+      groupOrderCount += 1;
+      groupDiscountTotal += sale.discountAmount;
+      groupOrderRevenue += sale.netTotal;
+    }
 
     if (sale.paymentMethod === 'qris') {
       totalQrisSales += sale.netTotal;
@@ -286,6 +346,9 @@ export function computeEndOfDayStats(sales: SaleRecord[], menu: MenuItem[]): End
     totalQrisFee,
     totalCashSales,
     grossProfitAfterQris,
+    groupOrderCount,
+    groupDiscountTotal,
+    groupOrderRevenue,
     bestSellingMenus,
     mostProfitableMenus,
     itemBreakdown,
