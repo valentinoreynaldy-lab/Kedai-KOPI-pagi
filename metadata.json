@@ -1,0 +1,8 @@
+{
+  "name": "Remix Kedai Kopi Pagi — POS \u0026 Margin Wireframe",
+  "description": "3-tap cafe POS wireframe for Kedai Kopi Pagi with automatic margin calculation, \u003c40% margin flags, discount logic, QRIS 0.7% fee tracking, and end-of-day reporting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

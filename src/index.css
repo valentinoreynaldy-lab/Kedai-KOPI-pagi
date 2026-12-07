@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  /* Semantic Status Colors */
+  --color-success: #15803D;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #DCFCE7;
+  --color-on-success-container: #14532D;
+  --color-warning: #B45309;
+  --color-on-warning: #FFFFFF;
+  --color-warning-container: #FEF3C7;
+  --color-on-warning-container: #78350F;
+
+  /* Warm Roasted Espresso & Terracotta Light Palette */
+  --color-light-primary: #781F00;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #9A3412;
+  --color-light-on-primary-container: #FFBDA9;
+  --color-light-secondary: #884F3E;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #FFB59F;
+  --color-light-on-secondary-container: #7A4433;
+  --color-light-tertiary: #004172;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-error: #BA1A1A;
+  --color-light-on-error: #FFFFFF;
+  --color-light-error-container: #FFDAD6;
+  --color-light-on-error-container: #93000A;
+
+  --color-light-background: #FFF8F6;
+  --color-light-on-background: #241916;
+  --color-light-surface: #FFF8F6;
+  --color-light-surface-dim: #EBD5D0;
+  --color-light-surface-bright: #FFF8F6;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #FFF1ED;
+  --color-light-surface-container: #FFE9E4;
+  --color-light-surface-container-high: #F9E4DE;
+  --color-light-surface-container-highest: #F4DED8;
+  --color-light-on-surface: #241916;
+  --color-light-surface-variant: #FCDCD3;
+  --color-light-on-surface-variant: #57423C;
+  --color-light-outline: #8B716A;
+  --color-light-outline-variant: #DEC0B7;
+  --color-light-scrim: #000000;
+
+  /* Offline System Font Stacks */
+  --font-display: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-headline: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-title: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-body: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-label: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--color-light-surface);
+    color: var(--color-light-on-surface);
+  }
+
+  h1, h2, h3, .font-headline, .font-display {
+    font-family: var(--font-headline);
+  }
+}
+
+.wireframe-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 6px,
+    rgba(36, 25, 22, 0.05) 6px,
+    rgba(36, 25, 22, 0.05) 7px
+  );
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

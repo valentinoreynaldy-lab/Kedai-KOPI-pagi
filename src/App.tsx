@@ -1,0 +1,439 @@
+import { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  Coffee,
+  Calculator,
+  RotateCcw,
+  Table2,
+} from 'lucide-react';
+import { EndOfDayReportScreen } from './components/EndOfDayReportScreen';
+import { MenuMarginScreen } from './components/MenuMarginScreen';
+import { PosCashierScreen } from './components/PosCashierScreen';
+import { INITIAL_MENU } from './data/initialMenu';
+import {
+  CartLine,
+  MenuItem,
+  PaymentMethod,
+  SaleItemSnapshot,
+  SaleRecord,
+} from './types/pos';
+import { calculateOrderPricing } from './utils/posCalculations';
+import {
+  STORAGE_KEYS,
+  isValidMenuArray,
+  isValidSalesArray,
+  readStoredJson,
+  writeStoredJson,
+} from './utils/storage';
+
+type ScreenKey = 'pos' | 'report' | 'margin';
+
+function isValidScreenKey(value: unknown): value is ScreenKey {
+  return value === 'pos' || value === 'report' || value === 'margin';
+}
+
+export default function App() {
+  const [activeScreen, setActiveScreen] = useState<ScreenKey>(() =>
+    readStoredJson<ScreenKey>(STORAGE_KEYS.SCREEN, 'pos', isValidScreenKey)
+  );
+  const [menu, setMenu] = useState<MenuItem[]>(() =>
+    readStoredJson<MenuItem[]>(STORAGE_KEYS.MENU, INITIAL_MENU, isValidMenuArray)
+  );
+  const [sales, setSales] = useState<SaleRecord[]>(() =>
+    readStoredJson<SaleRecord[]>(STORAGE_KEYS.SALES, [], isValidSalesArray)
+  );
+  const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.SCREEN, activeScreen);
+  }, [activeScreen]);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.MENU, menu);
+  }, [menu]);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.SALES, sales);
+  }, [sales]);
+
+  useEffect(() => {
+    const handleStorageSync = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEYS.MENU && event.newValue) {
+        setMenu(
+          readStoredJson<MenuItem[]>(
+            STORAGE_KEYS.MENU,
+            INITIAL_MENU,
+            isValidMenuArray
+          )
+        );
+      } else if (event.key === STORAGE_KEYS.SALES && event.newValue) {
+        setSales(
+          readStoredJson<SaleRecord[]>(
+            STORAGE_KEYS.SALES,
+            [],
+            isValidSalesArray
+          )
+        );
+      }
+    };
+    window.addEventListener('storage', handleStorageSync);
+    return () => window.removeEventListener('storage', handleStorageSync);
+  }, []);
+
+  const createSaleFromCart = (
+    currentMenu: MenuItem[],
+    orderIndex: number,
+    cart: CartLine[],
+    isMember: boolean,
+    paymentMethod: PaymentMethod
+  ): { sale: SaleRecord; nextMenu: MenuItem[] } | null => {
+    if (cart.length === 0) return null;
+
+    const menuMap = new Map(currentMenu.map((m) => [m.id, m]));
+    const validatedLines: CartLine[] = [];
+
+    for (const line of cart) {
+      const item = menuMap.get(line.menuId);
+      if (!item || line.qty <= 0 || item.remainingStock < line.qty) {
+        return null;
+      }
+      validatedLines.push(line);
+    }
+
+    const pricing = calculateOrderPricing(
+      validatedLines,
+      currentMenu,
+      isMember,
+      paymentMethod
+    );
+
+    const itemSnapshots: SaleItemSnapshot[] = validatedLines.map((line) => {
+      const item = menuMap.get(line.menuId)!;
+      return {
+        menuId: item.id,
+        name: item.name,
+        category: item.category,
+        qty: line.qty,
+        unitPrice: item.price,
+        unitHpp: item.hpp,
+        lineRevenueGross: item.price * line.qty,
+        lineHpp: item.hpp * line.qty,
+      };
+    });
+
+    const sale: SaleRecord = {
+      id: `sale-${Date.now()}-${orderIndex}`,
+      orderNumber: String(orderIndex).padStart(3, '0'),
+      timestamp: new Date().toISOString(),
+      items: itemSnapshots,
+      isMember,
+      paymentMethod,
+      grossSubtotal: pricing.grossSubtotal,
+      discountType: pricing.discount.appliedType,
+      discountLabel: pricing.discount.appliedLabel,
+      discountAmount: pricing.discount.appliedAmount,
+      netTotal: pricing.netTotal,
+      totalHpp: pricing.totalHpp,
+      qrisFee: pricing.qrisFee,
+      grossProfitAfterQris: pricing.projectedGrossProfit,
+    };
+
+    const qtySoldById = new Map(validatedLines.map((l) => [l.menuId, l.qty]));
+    const nextMenu = currentMenu.map((item) => {
+      const sold = qtySoldById.get(item.id) ?? 0;
+      if (sold === 0) return item;
+      return {
+        ...item,
+        remainingStock: Math.max(0, item.remainingStock - sold),
+      };
+    });
+
+    return { sale, nextMenu };
+  };
+
+  const handleRecordSale = (
+    cart: CartLine[],
+    isMember: boolean,
+    paymentMethod: PaymentMethod
+  ): SaleRecord | null => {
+    const result = createSaleFromCart(
+      menu,
+      sales.length + 1,
+      cart,
+      isMember,
+      paymentMethod
+    );
+    if (!result) return null;
+    setMenu(result.nextMenu);
+    setSales((prev) => [result.sale, ...prev]);
+    return result.sale;
+  };
+
+  const handleLoadSampleDay = () => {
+    const sampleOrders: Array<{
+      cart: CartLine[];
+      isMember: boolean;
+      paymentMethod: PaymentMethod;
+    }> = [
+      {
+        cart: [
+          { menuId: 'kopi-susu-gula-aren', qty: 12 },
+          { menuId: 'nasi-ayam-geprek', qty: 10 },
+        ],
+        isMember: true,
+        paymentMethod: 'qris',
+      },
+      {
+        cart: [
+          { menuId: 'kopi-susu-gula-aren', qty: 10 },
+          { menuId: 'americano', qty: 6 },
+        ],
+        isMember: true,
+        paymentMethod: 'qris',
+      },
+      {
+        cart: [
+          { menuId: 'nasi-ayam-geprek', qty: 16 },
+          { menuId: 'teh-tarik', qty: 8 },
+        ],
+        isMember: false,
+        paymentMethod: 'cash',
+      },
+      {
+        cart: [
+          { menuId: 'matcha-latte', qty: 17 },
+          { menuId: 'roti-bakar-coklat-keju', qty: 6 },
+        ],
+        isMember: true,
+        paymentMethod: 'qris',
+      },
+      {
+        cart: [
+          { menuId: 'latte', qty: 5 },
+          { menuId: 'kentang-goreng', qty: 5 },
+        ],
+        isMember: false,
+        paymentMethod: 'cash',
+      },
+    ];
+
+    let workingMenu = INITIAL_MENU.map((m) => ({ ...m }));
+    const generatedSales: SaleRecord[] = [];
+
+    sampleOrders.forEach((order, idx) => {
+      const res = createSaleFromCart(
+        workingMenu,
+        idx + 1,
+        order.cart,
+        order.isMember,
+        order.paymentMethod
+      );
+      if (res) {
+        workingMenu = res.nextMenu;
+        generatedSales.unshift(res.sale);
+      }
+    });
+
+    setMenu(workingMenu);
+    setSales(generatedSales);
+  };
+
+  const handleUpdatePriceOrHpp = (
+    menuId: string,
+    field: 'price' | 'hpp',
+    value: number
+  ) => {
+    setMenu((prev) =>
+      prev.map((item) =>
+        item.id === menuId ? { ...item, [field]: value } : item
+      )
+    );
+  };
+
+  const handleResetMenuPricing = () => {
+    const initialMap = new Map(INITIAL_MENU.map((m) => [m.id, m]));
+    setMenu((prev) =>
+      prev.map((item) => {
+        const base = initialMap.get(item.id);
+        if (!base) return item;
+        return { ...item, price: base.price, hpp: base.hpp };
+      })
+    );
+  };
+
+  const handleResetShift = () => {
+    setMenu(INITIAL_MENU);
+    setSales([]);
+    setIsResetModalOpen(false);
+  };
+
+  const navItems: Array<{
+    key: ScreenKey;
+    label: string;
+    icon: typeof Calculator;
+  }> = [
+    { key: 'pos', label: 'Kasir & Diskon', icon: Calculator },
+    { key: 'report', label: 'Laporan Harian', icon: BarChart3 },
+    { key: 'margin', label: 'Menu & Margin', icon: Table2 },
+  ];
+
+  const nextOrderNumber = String(sales.length + 1).padStart(3, '0');
+
+  return (
+    <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
+      {/* Shared App Shell Header */}
+      <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+          <div className="flex items-center gap-6">
+            {/* Brand Lockup */}
+            <button
+              type="button"
+              onClick={() => setActiveScreen('pos')}
+              className="flex items-center gap-2.5 text-left cursor-pointer shrink-0"
+            >
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-light-primary text-light-on-primary shrink-0">
+                <Coffee className="w-5 h-5" />
+              </span>
+              <span className="flex flex-col">
+                <span className="text-base font-semibold text-light-on-surface leading-tight whitespace-nowrap">
+                  Kedai Kopi Pagi
+                </span>
+                <span className="text-xs text-light-on-surface-variant leading-tight whitespace-nowrap">
+                  POS &amp; Margin · PIB College
+                </span>
+              </span>
+            </button>
+
+            {/* Primary Navigation */}
+            <nav
+              aria-label="Navigasi utama"
+              className="hidden md:flex items-center gap-1"
+            >
+              {navItems.map((nav) => {
+                const active = activeScreen === nav.key;
+                const Icon = nav.icon;
+                return (
+                  <button
+                    key={nav.key}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setActiveScreen(nav.key)}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-light-surface-container text-light-primary'
+                        : 'text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{nav.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Right Action: Reset Shift */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsResetModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-light-primary" />
+              Reset Shift
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Navigation Bar */}
+        <div className="md:hidden border-t border-light-outline-variant px-3 py-2 flex items-center gap-1.5 overflow-x-auto bg-light-surface-container-lowest">
+          {navItems.map((nav) => {
+            const active = activeScreen === nav.key;
+            const Icon = nav.icon;
+            return (
+              <button
+                key={nav.key}
+                type="button"
+                onClick={() => setActiveScreen(nav.key)}
+                className={`flex-1 min-h-[38px] px-3 py-1.5 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-light-surface-container text-light-primary'
+                    : 'text-light-on-surface-variant hover:bg-light-surface-container-low'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{nav.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-6">
+        {activeScreen === 'pos' && (
+          <PosCashierScreen
+            menu={menu}
+            nextOrderNumber={nextOrderNumber}
+            onRecordSale={handleRecordSale}
+          />
+        )}
+        {activeScreen === 'report' && (
+          <EndOfDayReportScreen
+            sales={sales}
+            menu={menu}
+            onGoToPos={() => setActiveScreen('pos')}
+            onLoadSampleDay={handleLoadSampleDay}
+          />
+        )}
+        {activeScreen === 'margin' && (
+          <MenuMarginScreen
+            menu={menu}
+            onUpdatePriceOrHpp={handleUpdatePriceOrHpp}
+            onResetMenuPricing={handleResetMenuPricing}
+          />
+        )}
+      </main>
+
+      {/* Reset Shift Confirmation Modal */}
+      {isResetModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-shift-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-light-scrim/50 p-4"
+        >
+          <div className="w-full max-w-sm bg-light-surface-container-lowest border border-light-outline-variant rounded-2xl p-6 space-y-4">
+            <div className="space-y-1">
+              <h2
+                id="reset-shift-title"
+                className="font-headline text-lg font-semibold text-light-on-surface"
+              >
+                Reset Data Shift Hari Ini?
+              </h2>
+              <p className="text-sm text-light-on-surface-variant">
+                Semua transaksi hari ini akan dihapus dan stok seluruh menu dikembalikan ke stok harian awal.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIsResetModalOpen(false)}
+                className="px-4 py-2 text-sm font-semibold text-light-on-surface bg-light-surface-container-lowest border border-light-outline-variant rounded-lg hover:bg-light-surface-container-low cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleResetShift}
+                className="px-4 py-2 text-sm font-semibold text-light-on-error bg-light-error rounded-lg hover:opacity-90 cursor-pointer"
+              >
+                Ya, Reset Shift
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
