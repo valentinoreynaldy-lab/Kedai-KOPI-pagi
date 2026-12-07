@@ -45,9 +45,15 @@ export interface MenuItem {
   isActive?: boolean; // Default true jika undefined
 }
 
+export type DrinkTempOption = 'Es' | 'Panas';
+export type SugarOption = 'Normal' | 'Less Sugar';
+
 export interface CartLine {
   menuId: string;
   qty: number;
+  temp?: DrinkTempOption;
+  sugar?: SugarOption;
+  note?: string;
 }
 
 export interface DiscountBreakdown {
@@ -86,6 +92,9 @@ export interface SaleItemSnapshot {
   unitHpp: number;
   lineRevenueGross: number;
   lineHpp: number;
+  temp?: DrinkTempOption;
+  sugar?: SugarOption;
+  note?: string;
 }
 
 export interface SaleRecord {

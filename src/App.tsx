@@ -251,6 +251,9 @@ export default function App() {
         unitHpp: item.hpp,
         lineRevenueGross: item.price * line.qty,
         lineHpp: item.hpp * line.qty,
+        ...(line.temp ? { temp: line.temp } : {}),
+        ...(line.sugar ? { sugar: line.sugar } : {}),
+        ...(line.note?.trim() ? { note: line.note.trim() } : {}),
       };
     });
 
@@ -462,6 +465,11 @@ export default function App() {
   const handleUpdateOwnerPin = (newPin: string) => {
     if (!isOwner || !isValidPinString(newPin)) return;
     setOwnerPin(newPin);
+  };
+
+  const handleDeleteUserAccount = (userId: string) => {
+    if (!isOwner || !currentUser || userId === currentUser.id) return;
+    setUsers((prev) => prev.filter((u) => u.id !== userId));
   };
 
   const handleResetMenuPricing = () => {
@@ -679,6 +687,7 @@ export default function App() {
     return (
       <AuthScreen
         users={users}
+        ownerPin={ownerPin}
         onRegisterSuccess={handleRegisterSuccess}
         onLoginSuccess={handleLoginSuccess}
       />
@@ -862,12 +871,15 @@ export default function App() {
           <MenuMarginScreen
             menu={menu}
             ownerPin={ownerPin}
+            users={users}
+            currentUserId={currentUser.id}
             onUpdatePriceOrHpp={handleUpdatePriceOrHpp}
             onRestockMenu={handleRestockMenu}
             onUpdateDailyStock={handleUpdateDailyStock}
             onToggleMenuActive={handleToggleMenuActive}
             onAddMenuItem={handleAddMenuItem}
             onUpdateOwnerPin={handleUpdateOwnerPin}
+            onDeleteUserAccount={handleDeleteUserAccount}
             onResetMenuPricing={handleResetMenuPricing}
           />
         )}

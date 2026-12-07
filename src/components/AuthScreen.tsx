@@ -4,6 +4,7 @@ import {
   Coffee,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   LogIn,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
 
 interface AuthScreenProps {
   users: StoredUserAccount[];
+  ownerPin: string;
   onRegisterSuccess: (
     account: StoredUserAccount,
     sessionUser: AuthUser
@@ -29,6 +31,7 @@ type AuthMode = 'login' | 'signup';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   users,
+  ownerPin,
   onRegisterSuccess,
   onLoginSuccess,
 }) => {
@@ -40,15 +43,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [username, setUsername] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
+  const [ownerVerifyPin, setOwnerVerifyPin] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  const hasExistingOwner = users.some((u) => u.role === 'owner');
+  const requiresOwnerPin = mode === 'signup' && role === 'owner' && hasExistingOwner;
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setErrorMessage(null);
     setPassword('');
     setConfirmPassword('');
+    setOwnerVerifyPin('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -58,6 +66,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     try {
       if (mode === 'signup') {
+        if (requiresOwnerPin && ownerVerifyPin.trim() !== ownerPin) {
+          setErrorMessage(
+            'PIN Owner salah. Minta izin pemilik kedai untuk mendaftar sebagai Owner.'
+          );
+          return;
+        }
         const result = await registerUserAccount(users, {
           fullName,
           username,
@@ -306,6 +320,34 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   placeholder="Ketik ulang kata sandi"
                   className="w-full px-3.5 py-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-sm text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:outline-none focus:border-light-primary"
                 />
+              </div>
+            )}
+
+            {requiresOwnerPin && (
+              <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-warning-container/60 border border-warning">
+                <label
+                  htmlFor="auth-owner-pin"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-on-warning-container"
+                >
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                  PIN Verifikasi Owner (Wajib)
+                </label>
+                <input
+                  id="auth-owner-pin"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={ownerVerifyPin}
+                  onChange={(e) =>
+                    setOwnerVerifyPin(e.target.value.replace(/\D/g, ''))
+                  }
+                  placeholder="Masukkan PIN Owner yang aktif"
+                  className="w-full px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant font-mono text-sm tracking-widest text-light-on-surface focus:outline-none focus:border-light-primary"
+                />
+                <span className="text-[11px] text-on-warning-container">
+                  Akun Owner sudah terdaftar. Masukkan PIN Owner agar tidak disalahgunakan.
+                </span>
               </div>
             )}
 

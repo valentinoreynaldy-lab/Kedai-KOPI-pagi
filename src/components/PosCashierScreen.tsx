@@ -24,15 +24,18 @@ import {
 } from '../data/initialMenu';
 import {
   CartLine,
+  DrinkTempOption,
   GroupOrderMeta,
   MenuCategory,
   MenuItem,
   PaymentMethod,
   SaleRecord,
+  SugarOption,
 } from '../types/pos';
 import {
   calculateItemMargin,
   calculateOrderPricing,
+  formatItemVariantLabel,
   formatPercent,
   formatRupiah,
 } from '../utils/posCalculations';
@@ -80,6 +83,7 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
   const [lastSavedLowStockNames, setLastSavedLowStockNames] = useState<
     string[]
   >([]);
+  const [openNoteIds, setOpenNoteIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -221,6 +225,43 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
     setOwnerPinError(null);
     setCutoffOverride(false);
     setIsSummaryOpen(false);
+    setOpenNoteIds({});
+  };
+
+  const updateCartLine = (
+    menuId: string,
+    updater: (line: CartLine) => CartLine
+  ) => {
+    setCart((prev) =>
+      prev.map((line) => (line.menuId === menuId ? updater(line) : line))
+    );
+  };
+
+  const toggleDrinkTemp = (menuId: string, temp: DrinkTempOption) => {
+    updateCartLine(menuId, (line) => ({
+      ...line,
+      temp: line.temp === temp ? undefined : temp,
+    }));
+  };
+
+  const toggleDrinkSugar = (menuId: string, sugar: SugarOption) => {
+    updateCartLine(menuId, (line) => ({
+      ...line,
+      sugar: line.sugar === sugar ? undefined : sugar,
+    }));
+  };
+
+  const toggleQuickFoodTag = (menuId: string, tag: string) => {
+    updateCartLine(menuId, (line) => {
+      const current = (line.note ?? '').trim();
+      if (current === tag) {
+        return { ...line, note: undefined };
+      }
+      const tokens = current ? current.split('·').map((t) => t.trim()).filter(Boolean) : [];
+      const exists = tokens.includes(tag);
+      const nextTokens = exists ? tokens.filter((t) => t !== tag) : [...tokens, tag];
+      return { ...line, note: nextTokens.join(' · ') };
+    });
   };
 
   const handleConfirmPayment = () => {
@@ -568,7 +609,7 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
           </div>
 
           {/* Cart Items */}
-          <div className="flex flex-col max-h-[240px] overflow-y-auto">
+          <div className="flex flex-col max-h-[300px] overflow-y-auto">
             {cart.length === 0 ? (
               <p className="text-sm text-light-on-surface-variant py-5 text-center">
                 Belum ada menu dipilih.
@@ -578,42 +619,136 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
                 const item = menuById.get(line.menuId);
                 if (!item) return null;
                 const atCap = line.qty >= item.remainingStock;
+                const isNoteOpen =
+                  Boolean(openNoteIds[line.menuId]) || Boolean(line.note?.trim());
+
                 return (
                   <div
                     key={line.menuId}
-                    className="flex items-center justify-between gap-2 py-2.5 border-b border-light-outline-variant last:border-b-0"
+                    className="flex flex-col gap-2 py-2.5 border-b border-light-outline-variant last:border-b-0"
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-light-on-surface truncate">
-                        {item.name}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-light-on-surface truncate">
+                          {item.name}
+                        </div>
+                        <div className="text-xs text-light-on-surface-variant font-mono tabular-nums">
+                          {item.category} · {formatRupiah(item.price)}
+                        </div>
                       </div>
-                      <div className="text-xs text-light-on-surface-variant font-mono tabular-nums">
-                        {item.category} · {formatRupiah(item.price)}
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={`Kurangi ${item.name}`}
+                          onClick={() => handleDecrement(item.id)}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="font-mono text-sm font-semibold text-light-on-surface w-5 text-center tabular-nums">
+                          {line.qty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Tambah ${item.name}`}
+                          disabled={atCap}
+                          onClick={() => handleIncrement(item)}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high disabled:opacity-35 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    {/* Quick Variants & Short Notes */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {item.category === 'Minuman' ? (
+                        <>
+                          {(['Es', 'Panas'] as const).map((tempOpt) => {
+                            const active = line.temp === tempOpt;
+                            return (
+                              <button
+                                key={tempOpt}
+                                type="button"
+                                onClick={() => toggleDrinkTemp(item.id, tempOpt)}
+                                className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                    : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:text-light-on-surface'
+                                }`}
+                              >
+                                {tempOpt}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => toggleDrinkSugar(item.id, 'Less Sugar')}
+                            className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors ${
+                              line.sugar === 'Less Sugar'
+                                ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            Less Sugar
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {(['Pedas', 'Pisah Sambal'] as const).map((tag) => {
+                            const active = (line.note ?? '').includes(tag);
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => toggleQuickFoodTag(item.id, tag)}
+                                className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer transition-colors ${
+                                  active
+                                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                    : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:text-light-on-surface'
+                                }`}
+                              >
+                                {tag}
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
+
                       <button
                         type="button"
-                        aria-label={`Kurangi ${item.name}`}
-                        onClick={() => handleDecrement(item.id)}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high cursor-pointer"
+                        onClick={() =>
+                          setOpenNoteIds((prev) => ({
+                            ...prev,
+                            [line.menuId]: !prev[line.menuId],
+                          }))
+                        }
+                        className="px-2 py-0.5 rounded-md border border-dashed border-light-outline-variant text-[11px] font-medium text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
                       >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="font-mono text-sm font-semibold text-light-on-surface w-5 text-center tabular-nums">
-                        {line.qty}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Tambah ${item.name}`}
-                        disabled={atCap}
-                        onClick={() => handleIncrement(item)}
-                        className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high disabled:opacity-35 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
+                        {isNoteOpen ? 'Tutup catatan' : '+ Catatan'}
                       </button>
                     </div>
+
+                    {isNoteOpen && (
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={line.note ?? ''}
+                        onChange={(e) =>
+                          updateCartLine(item.id, (prevLine) => ({
+                            ...prevLine,
+                            note: e.target.value,
+                          }))
+                        }
+                        placeholder={
+                          item.category === 'Minuman'
+                            ? 'Contoh: tanpa es / 1 es, 1 panas'
+                            : 'Contoh: tanpa timun / bungkus terpisah'
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-xs text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:outline-none focus:border-light-primary"
+                      />
+                    )}
                   </div>
                 );
               })
@@ -1123,15 +1258,23 @@ export const PosCashierScreen: React.FC<PosCashierScreenProps> = ({
               {cart.map((line) => {
                 const item = menuById.get(line.menuId);
                 if (!item) return null;
+                const variantText = formatItemVariantLabel(line);
                 return (
                   <div
                     key={line.menuId}
-                    className="flex justify-between text-sm text-light-on-surface"
+                    className="flex justify-between gap-2 text-sm text-light-on-surface"
                   >
-                    <span>
-                      {line.qty}× {item.name}
-                    </span>
-                    <span className="font-mono tabular-nums">
+                    <div>
+                      <div>
+                        {line.qty}× {item.name}
+                      </div>
+                      {variantText && (
+                        <div className="text-[11px] text-light-on-surface-variant">
+                          Catatan: {variantText}
+                        </div>
+                      )}
+                    </div>
+                    <span className="font-mono tabular-nums shrink-0">
                       {formatRupiah(item.price * line.qty)}
                     </span>
                   </div>

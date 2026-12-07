@@ -32,6 +32,7 @@ import {
 import {
   buildShiftCsvContent,
   computeEndOfDayStats,
+  formatItemVariantLabel,
   formatPercent,
   formatRupiah,
 } from '../utils/posCalculations';
@@ -1100,7 +1101,14 @@ export const EndOfDayReportScreen: React.FC<EndOfDayReportScreenProps> = ({
                         </div>
                       )}
                       <span className={sale.isVoided ? 'line-through' : ''}>
-                        {sale.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}
+                        {sale.items
+                          .map((i) => {
+                            const variant = formatItemVariantLabel(i);
+                            return variant
+                              ? `${i.qty}× ${i.name} (${variant})`
+                              : `${i.qty}× ${i.name}`;
+                          })
+                          .join(', ')}
                       </span>
                       {sale.isVoided && (
                         <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container text-[11px] font-semibold">

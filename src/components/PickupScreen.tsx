@@ -9,7 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { GroupPickupStatus, SaleRecord } from '../types/pos';
-import { formatRupiah } from '../utils/posCalculations';
+import { formatItemVariantLabel, formatRupiah } from '../utils/posCalculations';
 
 interface PickupScreenProps {
   groupOrders: SaleRecord[];
@@ -175,23 +175,33 @@ export const PickupScreen: React.FC<PickupScreenProps> = ({
                         <span className="text-success">{order.discountLabel}</span>
                       )}
                     </div>
-                    <ul className="space-y-1 text-sm text-light-on-surface">
-                      {order.items.map((item) => (
-                        <li
-                          key={item.menuId}
-                          className="flex items-center justify-between gap-2"
-                        >
-                          <span className="font-medium">
-                            <span className="font-mono font-bold tabular-nums">
-                              {item.qty}×
-                            </span>{' '}
-                            {item.name}
-                          </span>
-                          <span className="font-mono text-xs text-light-on-surface-variant tabular-nums shrink-0">
-                            {formatRupiah(item.lineRevenueGross)}
-                          </span>
-                        </li>
-                      ))}
+                    <ul className="space-y-1.5 text-sm text-light-on-surface">
+                      {order.items.map((item) => {
+                        const variantText = formatItemVariantLabel(item);
+                        return (
+                          <li
+                            key={item.menuId}
+                            className="flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-medium">
+                                <span className="font-mono font-bold tabular-nums">
+                                  {item.qty}×
+                                </span>{' '}
+                                {item.name}
+                              </span>
+                              {variantText && (
+                                <span className="block text-[11px] text-light-primary font-medium">
+                                  {variantText}
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-mono text-xs text-light-on-surface-variant tabular-nums shrink-0">
+                              {formatRupiah(item.lineRevenueGross)}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 </div>

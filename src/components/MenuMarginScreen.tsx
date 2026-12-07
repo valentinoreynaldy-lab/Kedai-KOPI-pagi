@@ -10,11 +10,15 @@ import {
   PackagePlus,
   Plus,
   RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
+  Trash2,
+  UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { MARGIN_MIN_THRESHOLD_PCT } from '../data/initialMenu';
-import { MenuCategory, MenuItem } from '../types/pos';
+import { MenuCategory, MenuItem, StoredUserAccount } from '../types/pos';
 import {
   calculateItemMargin,
   formatPercent,
@@ -24,6 +28,8 @@ import {
 interface MenuMarginScreenProps {
   menu: MenuItem[];
   ownerPin: string;
+  users: StoredUserAccount[];
+  currentUserId: string;
   onUpdatePriceOrHpp: (
     menuId: string,
     field: 'price' | 'hpp',
@@ -34,18 +40,22 @@ interface MenuMarginScreenProps {
   onToggleMenuActive: (menuId: string) => void;
   onAddMenuItem: (newItem: Omit<MenuItem, 'id'>) => void;
   onUpdateOwnerPin: (newPin: string) => void;
+  onDeleteUserAccount: (userId: string) => void;
   onResetMenuPricing: () => void;
 }
 
 export const MenuMarginScreen: React.FC<MenuMarginScreenProps> = ({
   menu,
   ownerPin,
+  users,
+  currentUserId,
   onUpdatePriceOrHpp,
   onRestockMenu,
   onUpdateDailyStock,
   onToggleMenuActive,
   onAddMenuItem,
   onUpdateOwnerPin,
+  onDeleteUserAccount,
   onResetMenuPricing,
 }) => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -62,6 +72,8 @@ export const MenuMarginScreen: React.FC<MenuMarginScreenProps> = ({
   const [showPinValue, setShowPinValue] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
   const [pinSavedNotice, setPinSavedNotice] = useState(false);
+
+  const [isAccountsModalOpen, setIsAccountsModalOpen] = useState(false);
 
   const enrichedMenu = menu.map((item) => {
     const margin = calculateItemMargin(item.price, item.hpp);
@@ -155,6 +167,14 @@ export const MenuMarginScreen: React.FC<MenuMarginScreenProps> = ({
             <SlidersHorizontal className="w-3.5 h-3.5 text-light-primary" />
             Batas Minimal: {MARGIN_MIN_THRESHOLD_PCT}%
           </span>
+          <button
+            type="button"
+            onClick={() => setIsAccountsModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface text-xs font-semibold hover:bg-light-surface-container-low cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5 text-light-primary" />
+            Kelola Akun ({users.length})
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -659,7 +679,7 @@ export const MenuMarginScreen: React.FC<MenuMarginScreenProps> = ({
                 </button>
               </div>
               <p className="text-[11px] text-light-on-surface-variant mt-1.5">
-                PIN saat ini dipakai hanya untuk persetujuan diskon margin rendah di layar kasir.
+                PIN ini dipakai untuk persetujuan diskon margin rendah di kasir dan pendaftaran akun Owner baru.
               </p>
             </div>
 
@@ -679,6 +699,105 @@ export const MenuMarginScreen: React.FC<MenuMarginScreenProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Account Management Modal (Owner) */}
+      {isAccountsModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="accounts-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-light-scrim/50 p-4"
+        >
+          <div className="w-full max-w-md bg-light-surface-container-lowest border border-light-outline-variant rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-light-outline-variant">
+              <div>
+                <h2
+                  id="accounts-modal-title"
+                  className="font-headline text-lg font-semibold text-light-on-surface"
+                >
+                  Kelola Akun Karyawan &amp; Owner
+                </h2>
+                <p className="text-xs text-light-on-surface-variant">
+                  Daftar akun yang tersimpan di perangkat ini.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Tutup"
+                onClick={() => setIsAccountsModalOpen(false)}
+                className="p-1.5 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <ul className="divide-y divide-light-outline-variant max-h-72 overflow-y-auto">
+              {users.map((acc) => {
+                const isSelf = acc.id === currentUserId;
+                return (
+                  <li
+                    key={acc.id}
+                    className="py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-light-on-surface truncate">
+                          {acc.fullName}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            acc.role === 'owner'
+                              ? 'bg-light-surface-container text-light-primary'
+                              : 'bg-light-surface-container-highest text-light-on-surface-variant'
+                          }`}
+                        >
+                          {acc.role === 'owner' ? (
+                            <ShieldCheck className="w-3 h-3" />
+                          ) : (
+                            <UserCheck className="w-3 h-3" />
+                          )}
+                          {acc.role === 'owner' ? 'Owner' : 'Kasir'}
+                        </span>
+                        {isSelf && (
+                          <span className="text-[10px] font-semibold text-success">
+                            (Aktif)
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-light-on-surface-variant font-mono">
+                        @{acc.username} · Dibuat{' '}
+                        {new Date(acc.createdAt).toLocaleDateString('id-ID')}
+                      </p>
+                    </div>
+
+                    {!isSelf && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteUserAccount(acc.id)}
+                        aria-label={`Hapus akun ${acc.fullName}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-light-error/40 bg-light-error-container/50 text-light-error text-xs font-semibold hover:bg-light-error hover:text-light-on-error transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Hapus
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="flex justify-end pt-2 border-t border-light-outline-variant">
+              <button
+                type="button"
+                onClick={() => setIsAccountsModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-light-primary text-light-on-primary text-sm font-semibold hover:bg-light-primary-container cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

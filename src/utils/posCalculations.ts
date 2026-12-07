@@ -28,6 +28,18 @@ export function formatPercent(value: number, decimals = 1): string {
   return `${value.toFixed(decimals)}%`;
 }
 
+export function formatItemVariantLabel(item: {
+  temp?: string;
+  sugar?: string;
+  note?: string;
+}): string {
+  const parts: string[] = [];
+  if (item.temp) parts.push(item.temp);
+  if (item.sugar && item.sugar !== 'Normal') parts.push(item.sugar);
+  if (item.note && item.note.trim().length > 0) parts.push(item.note.trim());
+  return parts.join(' · ');
+}
+
 export function calculateItemMargin(price: number, hpp: number): MarginMetrics {
   const rupiahProfit = price - hpp;
   const marginPct = price > 0 ? (rupiahProfit / price) * 100 : 0;
@@ -443,7 +455,12 @@ export function buildShiftCsvContent(
         new Date(s.timestamp).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
         s.cashierName || '-',
         s.isVoided ? `VOID (${s.voidReason || 'Dibatalkan'})` : 'Aktif',
-        s.items.map((i) => `${i.qty}x ${i.name}`).join('; '),
+        s.items
+          .map((i) => {
+            const variant = formatItemVariantLabel(i);
+            return variant ? `${i.qty}x ${i.name} (${variant})` : `${i.qty}x ${i.name}`;
+          })
+          .join('; '),
         s.discountAmount > 0 ? `${s.discountLabel} (-${s.discountAmount})` : '-',
         s.paymentMethod === 'qris' ? 'QRIS' : 'Tunai',
         s.isVoided ? 0 : s.netTotal,
