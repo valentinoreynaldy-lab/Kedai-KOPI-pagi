@@ -3,16 +3,21 @@ import {
   BarChart3,
   Coffee,
   Calculator,
+  LogOut,
   PackageCheck,
   RotateCcw,
+  ShieldCheck,
   Table2,
+  UserCheck,
 } from 'lucide-react';
+import { AuthScreen } from './components/AuthScreen';
 import { EndOfDayReportScreen } from './components/EndOfDayReportScreen';
 import { MenuMarginScreen } from './components/MenuMarginScreen';
 import { PickupScreen } from './components/PickupScreen';
 import { PosCashierScreen } from './components/PosCashierScreen';
 import { INITIAL_MENU } from './data/initialMenu';
 import {
+  AuthUser,
   CartLine,
   GroupOrderMeta,
   GroupPickupStatus,
@@ -20,12 +25,14 @@ import {
   PaymentMethod,
   SaleItemSnapshot,
   SaleRecord,
+  StoredUserAccount,
 } from './types/pos';
 import { calculateOrderPricing } from './utils/posCalculations';
 import {
   STORAGE_KEYS,
   isValidMenuArray,
   isValidSalesArray,
+  isValidStoredUsersArray,
   readStoredJson,
   writeStoredJson,
 } from './utils/storage';
@@ -42,6 +49,14 @@ function isValidScreenKey(value: unknown): value is ScreenKey {
 }
 
 export default function App() {
+  const [users, setUsers] = useState<StoredUserAccount[]>(() =>
+    readStoredJson<StoredUserAccount[]>(
+      STORAGE_KEYS.USERS,
+      [],
+      isValidStoredUsersArray
+    )
+  );
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [activeScreen, setActiveScreen] = useState<ScreenKey>(() =>
     readStoredJson<ScreenKey>(STORAGE_KEYS.SCREEN, 'pos', isValidScreenKey)
   );
@@ -52,6 +67,10 @@ export default function App() {
     readStoredJson<SaleRecord[]>(STORAGE_KEYS.SALES, [], isValidSalesArray)
   );
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    writeStoredJson(STORAGE_KEYS.USERS, users);
+  }, [users]);
 
   useEffect(() => {
     writeStoredJson(STORAGE_KEYS.SCREEN, activeScreen);
@@ -81,6 +100,14 @@ export default function App() {
             STORAGE_KEYS.SALES,
             [],
             isValidSalesArray
+          )
+        );
+      } else if (event.key === STORAGE_KEYS.USERS && event.newValue) {
+        setUsers(
+          readStoredJson<StoredUserAccount[]>(
+            STORAGE_KEYS.USERS,
+            [],
+            isValidStoredUsersArray
           )
         );
       }
@@ -277,11 +304,14 @@ export default function App() {
     setSales(generatedSales);
   };
 
+  const isOwner = currentUser?.role === 'owner';
+
   const handleUpdatePriceOrHpp = (
     menuId: string,
     field: 'price' | 'hpp',
     value: number
   ) => {
+    if (!isOwner) return;
     setMenu((prev) =>
       prev.map((item) =>
         item.id === menuId ? { ...item, [field]: value } : item
@@ -290,6 +320,7 @@ export default function App() {
   };
 
   const handleResetMenuPricing = () => {
+    if (!isOwner) return;
     const initialMap = new Map(INITIAL_MENU.map((m) => [m.id, m]));
     setMenu((prev) =>
       prev.map((item) => {
@@ -301,8 +332,30 @@ export default function App() {
   };
 
   const handleResetShift = () => {
+    if (!isOwner) return;
     setMenu(INITIAL_MENU);
     setSales([]);
+    setIsResetModalOpen(false);
+  };
+
+  const handleRegisterSuccess = (
+    account: StoredUserAccount,
+    sessionUser: AuthUser
+  ) => {
+    setUsers((prev) => [...prev, account]);
+    setCurrentUser(sessionUser);
+    setActiveScreen('pos');
+  };
+
+  const handleLoginSuccess = (sessionUser: AuthUser) => {
+    setCurrentUser(sessionUser);
+    if (sessionUser.role === 'kasir' && activeScreen === 'margin') {
+      setActiveScreen('pos');
+    }
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
     setIsResetModalOpen(false);
   };
 
@@ -318,11 +371,12 @@ export default function App() {
     [groupOrders]
   );
 
-  const navItems: Array<{
+  const allNavItems: Array<{
     key: ScreenKey;
     label: string;
     icon: typeof Calculator;
     badge?: number;
+    ownerOnly?: boolean;
   }> = [
     { key: 'pos', label: 'Kasir & Diskon', icon: Calculator },
     {
@@ -332,16 +386,38 @@ export default function App() {
       badge: pendingPickupCount,
     },
     { key: 'report', label: 'Laporan Harian', icon: BarChart3 },
-    { key: 'margin', label: 'Menu & Margin', icon: Table2 },
+    {
+      key: 'margin',
+      label: 'Menu & Margin',
+      icon: Table2,
+      ownerOnly: true,
+    },
   ];
 
+  const navItems = allNavItems.filter(
+    (item) => !item.ownerOnly || isOwner
+  );
+
+  const effectiveScreen: ScreenKey =
+    !isOwner && activeScreen === 'margin' ? 'pos' : activeScreen;
+
   const nextOrderNumber = String(sales.length + 1).padStart(3, '0');
+
+  if (!currentUser) {
+    return (
+      <AuthScreen
+        users={users}
+        onRegisterSuccess={handleRegisterSuccess}
+        onLoginSuccess={handleLoginSuccess}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-light-surface text-light-on-surface">
       {/* Shared App Shell Header */}
       <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
             {/* Brand Lockup */}
             <button
@@ -368,7 +444,7 @@ export default function App() {
               className="hidden md:flex items-center gap-1"
             >
               {navItems.map((nav) => {
-                const active = activeScreen === nav.key;
+                const active = effectiveScreen === nav.key;
                 const Icon = nav.icon;
                 return (
                   <button
@@ -401,15 +477,40 @@ export default function App() {
             </nav>
           </div>
 
-          {/* Right Action: Reset Shift */}
+          {/* Right Actions: Active User Badge, Reset Shift (Owner), Logout */}
           <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-low border border-light-outline-variant text-xs font-semibold text-light-on-surface">
+              {isOwner ? (
+                <ShieldCheck className="w-3.5 h-3.5 text-light-primary shrink-0" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 text-light-primary shrink-0" />
+              )}
+              <span className="max-w-[120px] truncate">
+                {currentUser.fullName}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full bg-light-surface-container text-light-primary text-[10px] font-bold">
+                {isOwner ? 'Owner' : 'Kasir'}
+              </span>
+            </div>
+
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setIsResetModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-light-primary" />
+                <span className="hidden sm:inline">Reset Shift</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setIsResetModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-error-container hover:text-light-on-error-container hover:border-light-error text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-light-primary" />
-              Reset Shift
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Keluar</span>
             </button>
           </div>
         </div>
@@ -417,7 +518,7 @@ export default function App() {
         {/* Mobile Navigation Bar */}
         <div className="md:hidden border-t border-light-outline-variant px-3 py-2 flex items-center gap-1.5 overflow-x-auto bg-light-surface-container-lowest">
           {navItems.map((nav) => {
-            const active = activeScreen === nav.key;
+            const active = effectiveScreen === nav.key;
             const Icon = nav.icon;
             return (
               <button
@@ -451,21 +552,21 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-6">
-        {activeScreen === 'pos' && (
+        {effectiveScreen === 'pos' && (
           <PosCashierScreen
             menu={menu}
             nextOrderNumber={nextOrderNumber}
             onRecordSale={handleRecordSale}
           />
         )}
-        {activeScreen === 'pickup' && (
+        {effectiveScreen === 'pickup' && (
           <PickupScreen
             groupOrders={groupOrders}
             onCycleStatus={handleCycleGroupStatus}
             onGoToPos={() => setActiveScreen('pos')}
           />
         )}
-        {activeScreen === 'report' && (
+        {effectiveScreen === 'report' && (
           <EndOfDayReportScreen
             sales={sales}
             menu={menu}
@@ -473,7 +574,7 @@ export default function App() {
             onLoadSampleDay={handleLoadSampleDay}
           />
         )}
-        {activeScreen === 'margin' && (
+        {effectiveScreen === 'margin' && isOwner && (
           <MenuMarginScreen
             menu={menu}
             onUpdatePriceOrHpp={handleUpdatePriceOrHpp}

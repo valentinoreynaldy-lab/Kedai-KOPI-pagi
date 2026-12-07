@@ -6,6 +6,25 @@ export type DiscountType = 'none' | 'member' | 'paket_hemat' | 'group';
 
 export type GroupPickupStatus = 'pending' | 'ready' | 'picked_up';
 
+export type UserRole = 'kasir' | 'owner';
+
+export interface StoredUserAccount {
+  id: string;
+  fullName: string;
+  username: string;
+  role: UserRole;
+  salt: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
+export interface AuthUser {
+  id: string;
+  fullName: string;
+  username: string;
+  role: UserRole;
+}
+
 export interface GroupOrderMeta {
   organizationName: string;
   pickupTime: string;

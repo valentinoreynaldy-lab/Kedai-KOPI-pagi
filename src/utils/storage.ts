@@ -1,10 +1,11 @@
 import { INITIAL_MENU } from '../data/initialMenu';
-import { MenuItem, SaleRecord } from '../types/pos';
+import { MenuItem, SaleRecord, StoredUserAccount } from '../types/pos';
 
 export const STORAGE_KEYS = {
   MENU: 'kkp_pos_menu_v1',
   SALES: 'kkp_pos_sales_v1',
   SCREEN: 'kkp_pos_screen_v1',
+  USERS: 'kkp_pos_users_v1',
 } as const;
 
 export function isLocalStorageAvailable(): boolean {
@@ -70,5 +71,23 @@ export function isValidSalesArray(value: unknown): value is SaleRecord[] {
       typeof (sale as SaleRecord).id === 'string' &&
       typeof (sale as SaleRecord).netTotal === 'number' &&
       Array.isArray((sale as SaleRecord).items)
+  );
+}
+
+export function isValidStoredUsersArray(
+  value: unknown
+): value is StoredUserAccount[] {
+  if (!Array.isArray(value)) return false;
+  return value.every(
+    (u) =>
+      typeof u === 'object' &&
+      u !== null &&
+      typeof (u as StoredUserAccount).id === 'string' &&
+      typeof (u as StoredUserAccount).fullName === 'string' &&
+      typeof (u as StoredUserAccount).username === 'string' &&
+      ((u as StoredUserAccount).role === 'kasir' ||
+        (u as StoredUserAccount).role === 'owner') &&
+      typeof (u as StoredUserAccount).salt === 'string' &&
+      typeof (u as StoredUserAccount).passwordHash === 'string'
   );
 }
