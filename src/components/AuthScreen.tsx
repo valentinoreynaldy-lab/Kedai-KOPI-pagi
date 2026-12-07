@@ -99,9 +99,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <h1 className="font-headline text-2xl font-bold text-light-on-surface tracking-tight">
               Kedai Kopi Pagi
             </h1>
-            <p className="text-xs text-light-on-surface-variant">
-              POS &amp; Margin · PIB College · Mode Offline
-            </p>
           </div>
         </div>
 
